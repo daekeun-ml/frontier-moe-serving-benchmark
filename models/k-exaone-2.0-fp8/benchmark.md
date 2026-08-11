@@ -107,7 +107,7 @@ Overriding draft model max model len from 262144 to 131072
 | 변형 | acceptance rate | acceptance length | ITL/TPOT (S1) |
 |---|---|---|---|
 | **FP8** | **0.0%** (관측 39회 전부) | 1.00 | 1.00 |
-| NVFP4 | 38.9~51.8% | 1.39~1.56 | 1.53 |
+| NVFP4 | 38.9-51.8% | 1.39-1.56 | 1.53 |
 
 vLLM 구현이나 설정 문제가 아니라 **FP8 체크포인트의 MTP 헤드 쪽 문제**라는 뜻입니다.
 두 변형은 같은 BF16 원본에서 각각 양자화된 것이므로, FP8 변환 과정에서 MTP 헤드
