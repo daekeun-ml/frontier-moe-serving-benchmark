@@ -1,0 +1,71 @@
+[project]
+name = "k-exaone-2-0-nvfp4-serving"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    # ⚠️ 이 모델만 nightly + torch 2.13을 씁니다. 다른 6개 모델은
+    # vLLM 0.26.0 stable + torch 2.11입니다(0.26.0이 torch==2.11.0으로 고정).
+    #
+    # 환경을 통일하지 않은 이유: 기존 6개 모델의 벤치마크 55회가 모두
+    # 0.26.0 stable에서 측정된 값입니다. nightly로 옮기면 그 수치와 조건이
+    # 달라져 전부 재측정해야 합니다. 그래서 이 모델만 별도 venv로 격리했습니다.
+    #
+    # → 따라서 K-EXAONE 성능 수치를 다른 모델과 직접 비교하지 마세요.
+    #   vLLM 버전(0.26.0 vs 0.26.1rc1.dev)과 torch 버전(2.11 vs 2.13)이 다릅니다.
+    #   benchmark.md에도 같은 경고를 적어두었습니다.
+    #
+    # nightly가 필요한 이유: K-EXAONE 2.0의 config는 architectures를 "ExaoneMoeForCausalLM"
+    # (소문자 e)로 적는데, vLLM 0.26.0 stable은 "ExaoneMoEForCausalLM"
+    # (대문자 E)로 등록합니다. vLLM은 아키텍처 이름을 대소문자 정규화하지
+    # 않으므로(registry.py의 _normalize_arch는 suffix 치환만 함) stable에서는
+    # 모델 해석에 실패합니다.
+    #
+    # 모델 README는 이 문제 때문에 포크 설치를 안내합니다:
+    #   uv pip install git+https://github.com/lkm2835/vllm@add-k-exaone2
+    #   uv pip install git+https://github.com/nuxlear/transformers@add-k-exaone2
+    # 하지만 실측 확인 결과 둘 다 불필요합니다(2026-08-09 기준):
+    #   - upstream main에 소문자 등록이 이미 병합되었습니다. nightly wheel이면
+    #     소스 빌드 없이 해결됩니다(git+ 설치는 CUDA 커널을 컴파일해 오래 걸립니다).
+    #   - transformers는 정식 5.14.1이 ExaoneMoeConfig를 그대로 읽습니다.
+    # nightly가 회귀하면 uv/setup.sh의 USE_FORK=1 경로로 README를 따르세요.
+    "vllm",
+
+    # FlashInfer 사전 컴파일 커널. 없으면 기동 중에 ptxas로 커널을 하나씩
+    # JIT 컴파일해서 수십 분이 걸립니다.
+    # ⚠️ 버전을 고정하지 않습니다: nightly가 pin하는 flashinfer-python 버전이
+    # 계속 바뀌므로, setup.sh가 설치된 버전을 읽어 맞는 jit-cache를 넣습니다.
+]
+
+# DeepGEMM 소스 빌드에만 필요한 도구.
+# K-EXAONE NVFP4는 modelopt 양자화라 DeepGEMM(FP8 전용)이 직접 쓰이지 않지만,
+# 환경을 FP8 쪽과 동일하게 유지하려고 함께 빌드합니다.
+[dependency-groups]
+build = [
+    "setuptools",
+    "wheel",
+]
+
+# nvcc(13.3.73)와 CUDA runtime 헤더(13.0.96) 버전이 어긋나면 cccl의 호환성 체크에
+# 걸려 DeepGEMM 빌드가 깨집니다("CUDA compiler and CUDA toolkit headers are
+# incompatible"). stable 환경과 같은 문제이고 해법도 같습니다.
+#
+# cutlass-dsl은 4.7.0으로 올립니다. nightly가 pin하는 4.6.0에는 FA4 SM100 split-KV
+# 커널이 컴파일되지 않는 버그가 있습니다(vllm#51286).
+# (근거: troubleshooting/uv-native-setup-b200.md).
+[tool.uv]
+override-dependencies = [
+    "nvidia-cuda-runtime==13.3.29",
+    "nvidia-cutlass-dsl==4.7.0",
+    "nvidia-cutlass-dsl-libs-cu13==4.7.0",
+    "nvidia-cutlass-dsl-libs-base==4.7.0",
+    "nvidia-cutlass-dsl-libs-core==4.7.0",
+]
+
+# nightly는 자체 인덱스에서 받아야 합니다. PyPI의 vllm은 stable 0.26.0입니다.
+[[tool.uv.index]]
+name = "vllm-nightly"
+url = "https://wheels.vllm.ai/nightly"
+explicit = true
+
+[tool.uv.sources]
+vllm = { index = "vllm-nightly" }

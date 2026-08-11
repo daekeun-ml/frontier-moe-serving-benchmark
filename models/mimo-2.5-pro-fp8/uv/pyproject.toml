@@ -1,0 +1,52 @@
+[project]
+name = "mimo-v2-5-pro-serving"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "vllm==0.26.0",
+    # FlashInfer 사전 컴파일 커널. 없으면 기동 중에 ptxas로 커널을 하나씩
+    # JIT 컴파일해서 수십 분이 걸립니다. MiMo-V2.5-Pro는 hybrid attention(full + sliding-window)이라 커널이 많습니다.
+    # 버전은 vLLM이 pin한 flashinfer-python과 정확히 같아야 하고, PyPI에는 없어서
+    # 아래 [[tool.uv.index]]로 flashinfer.ai 인덱스를 지정합니다.
+    "flashinfer-jit-cache==0.6.14",
+]
+
+# DeepGEMM 소스 빌드에만 필요한 도구. 서빙 런타임에는 불필요하므로 별도 그룹으로
+# 두고 setup.sh가 `uv sync --group build`로 설치합니다.
+# MiMo-V2.5-Pro는 블록 스케일 FP8(weight_block_size [128,128])이라 DeepGEMM이
+# FP8 성능에 필요합니다.
+[dependency-groups]
+build = [
+    "setuptools",
+    "wheel",
+]
+
+# nvcc(13.3.73)와 CUDA runtime 헤더 버전이 정확히 같아야 cccl의 호환성 체크를
+# 통과합니다. torch는 13.0.96을 요구하므로 그대로 두면 컴파일이 깨집니다
+# ("CUDA compiler and CUDA toolkit headers are incompatible").
+[tool.uv]
+override-dependencies = [
+    # nvidia-cutlass-dsl 4.6.0/4.6.1에는 FA4 SM100 split-KV 커널이 컴파일되지 않는
+    # 버그가 있습니다(vllm#51286): flash_fwd_sm100.py:1484에서 n_block_first가
+    # None과 Int32로 갈려 TYPE_UNSTABLE_JOIN. is_split_kv=True 경로에서만 나타나므로
+    # 일반적인 FA4 호출에서는 드러나지 않고, 기동 중 CuTeDSL warmup에서 워커가 죽습니다.
+    # 이슈에 실측 표가 있습니다: 4.6.0/4.6.1 실패, 4.6.2/4.7.0 정상.
+    # vLLM 0.26.0이 4.6.0을 pin하므로 override로 올립니다.
+    #
+    # 이 저장소는 4.7.0을 씁니다. 8개 모델 전부 4.7.0에서 기동과 정답 검증을
+    # 통과했습니다(MiMo, Ring, Nemotron, Inkling은 4.7.0으로 벤치마크까지 완주).
+    "nvidia-cutlass-dsl==4.7.0",
+    "nvidia-cutlass-dsl-libs-cu13==4.7.0",
+    "nvidia-cutlass-dsl-libs-base==4.7.0",
+    "nvidia-cutlass-dsl-libs-core==4.7.0",
+    "nvidia-cuda-runtime==13.3.29",
+]
+
+# flashinfer-jit-cache는 PyPI에 없습니다. cu130 = CUDA 13.0 계열.
+[[tool.uv.index]]
+name = "flashinfer"
+url = "https://flashinfer.ai/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+flashinfer-jit-cache = { index = "flashinfer" }

@@ -1,0 +1,324 @@
+"""CLI: python -m runner <command>
+
+  list                              모델 레지스트리 출력
+  preflight <model>                 환경 점검만
+  verify <model> [--mode uv|docker] 기동 + 정답 검증
+  bench <model> [--spec on|off]     기동 + 벤치마크
+  summary <result-dir>              결과 표 출력
+  compare <dir-a> <dir-b>           두 런 비교
+  overview                          모델 간 비교표
+  estimate [repo]                   HBM 적합성 판정 (인수 없으면 대화형)
+  run-all [models...]               전체 파이프라인
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import unicodedata
+from pathlib import Path
+
+from . import bench, estimate, gpu, log, models, overview, preflight, results, server, smoke
+
+_log = log.get("cli")
+LOG_DIR = models.REPO_ROOT / ".logs"
+
+
+def _serve_env(model: models.Model, spec: str, bench_mode: bool) -> dict[str, str]:
+    env = {"BENCH_MODE": "1"} if bench_mode else {}
+    env.update(model.spec_env(spec))
+    return env
+
+
+def _display_width(s: str) -> int:
+    """Terminal columns, counting wide (Hangul/CJK) characters as two."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
+
+
+def _pad(s: str, width: int) -> str:
+    return s + " " * max(0, width - _display_width(s))
+
+
+def cmd_list(args: argparse.Namespace) -> int:
+    rows = [("폴더", "served-name", "정밀도", "MTP", "가중치")]
+    for m in models.all_models():
+        rows.append(
+            (
+                m.key,
+                m.served_name,
+                m.precision,
+                "O" if m.supports_spec_decoding() else "-",
+                "O" if m.weights.is_dir() else "없음",
+            )
+        )
+    widths = [max(_display_width(r[i]) for r in rows) for i in range(len(rows[0]))]
+    for i, row in enumerate(rows):
+        print("  ".join(_pad(c, w) for c, w in zip(row, widths)).rstrip())
+        if i == 0:
+            print("  ".join("-" * w for w in widths))
+    return 0
+
+
+def cmd_preflight(args: argparse.Namespace) -> int:
+    model = models.get(args.model)
+    problems = preflight.check(model, needs_deepgemm=not args.no_deepgemm)
+    if problems:
+        return 1
+    _log.info("preflight 통과: %s", model.key)
+    return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    model = models.get(args.model)
+    try:
+        handle = server.start(
+            model, mode=args.mode, port=args.port, env=_serve_env(model, args.spec, False), log_dir=LOG_DIR
+        )
+    except server.StartupError as e:
+        _log.error("기동 실패: %s", e)
+        return 1
+
+    result = smoke.run(handle.base_url, handle.served_name)
+    if result.passed:
+        _log.info("PASS %s (%s)", model.key, args.mode)
+        return 0
+    _log.error("FAIL %s (%s): %s", model.key, args.mode, "; ".join(result.notes))
+    return 2
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    model = models.get(args.model)
+    try:
+        bench.check_bench_available(model)
+    except bench.BenchError as e:
+        _log.error("%s", e)
+        return 1
+
+    # Without this the flag is silently ignored and the result directory name
+    # would claim a configuration the server never ran.
+    if args.spec == "on" and not model.supports_spec_decoding():
+        _log.error("%s는 MTP 경로가 없습니다. --spec on을 쓸 수 없습니다", model.key)
+        return 1
+
+    out_dir = Path(args.out) if args.out else model.root / f"bench-results-spec-{args.spec}"
+
+    try:
+        handle = server.start(
+            model, mode=args.mode, port=args.port, env=_serve_env(model, args.spec, True), log_dir=LOG_DIR
+        )
+    except server.StartupError as e:
+        _log.error("기동 실패: %s", e)
+        return 1
+
+    result = smoke.run(handle.base_url, handle.served_name)
+    if not result.passed:
+        _log.error("정답 검증 실패로 벤치마크를 중단합니다: %s", "; ".join(result.notes))
+        return 2
+
+    try:
+        bench.run(handle, out_dir, warmup=not args.no_warmup)
+    except bench.BenchError as e:
+        _log.error("벤치마크 실패: %s", e)
+        return 3
+
+    print()
+    print(results.summary(results.load(out_dir), label=f"spec={args.spec}"))
+    return 0
+
+
+def cmd_summary(args: argparse.Namespace) -> int:
+    rows = results.load(Path(args.result_dir))
+    if not rows:
+        _log.error("결과 JSON을 찾지 못했습니다: %s", args.result_dir)
+        return 1
+    print(results.summary(rows, label=args.label))
+    return 0
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    print(results.compare(Path(args.dir_a), Path(args.dir_b), args.label_a, args.label_b))
+    return 0
+
+
+def cmd_overview(args: argparse.Namespace) -> int:
+    print("### 모델별 처리량 (출력 tok/s)\n")
+    print(overview.table())
+    print("\n### 추측 디코딩 효과\n")
+    print(overview.spec_deltas())
+    return 0
+
+
+def _ask(prompt: str, default: str = "") -> str:
+    """Prompt with a default shown in brackets; empty input takes the default."""
+    shown = f"{prompt} [{default}]: " if default else f"{prompt}: "
+    try:
+        return input(shown).strip() or default
+    except EOFError:
+        return default
+
+
+def cmd_estimate(args: argparse.Namespace) -> int:
+    calib = estimate.load_calibration()
+
+    repo = args.repo
+    params_b, precision = args.params, args.precision
+    gpu, count = args.gpu, args.gpus
+    ctx, util = args.ctx, args.util
+
+    # Interactive only when nothing was given, so scripts and CI stay unaffected.
+    if not repo and not params_b:
+        _log.info("repo id를 알면 가중치를 정확히 조회합니다. 모르면 비우고 Enter를 누르세요")
+        repo = _ask("HF repo id")
+        if not repo:
+            bands = ", ".join(calib["bytes_per_param"])
+            try:
+                params_b = float(_ask("총 파라미터 수 (B, 예: 700)", "700"))
+            except ValueError:
+                _log.error("숫자를 입력하세요")
+                return 2
+            precision = _ask(f"정밀도 ({bands})", "fp8")
+        gpu = _ask(f"GPU ({', '.join(estimate.GPUS)})", gpu)
+        try:
+            count = int(_ask("GPU 개수", str(count)))
+            ctx = int(_ask("컨텍스트 길이", str(ctx)))
+        except ValueError:
+            _log.error("숫자를 입력하세요")
+            return 2
+
+    if gpu not in estimate.GPUS:
+        _log.error("알 수 없는 GPU: %s (사용 가능: %s)", gpu, ", ".join(estimate.GPUS))
+        return 2
+
+    try:
+        if repo:
+            weights = estimate.lookup_weights(repo)
+            kv = estimate.lookup_kv(repo, calib)
+        else:
+            weights = estimate.estimate_weights(params_b, precision, calib)
+            kv = estimate.KV(None, "refused", "repo id가 없어 아키텍처를 알 수 없습니다")
+    except LookupError as e:
+        _log.error("%s", e)
+        return 2
+    except Exception as e:  # network, 404, malformed json
+        _log.error("조회 실패: %s", e)
+        return 2
+
+    target = repo or f"{params_b}B {precision}"
+    lines, fits = estimate.report(weights, kv, gpu=gpu, count=count, ctx=ctx, util=util)
+    _log.info("%s", target)
+    for line in lines:
+        _log.info("%s", line)
+    return 0 if fits else 1
+
+
+def cmd_run_all(args: argparse.Namespace) -> int:
+    keys = args.models or [m.key for m in models.all_models()]
+    status: list[tuple[str, str, str]] = []
+
+    for key in keys:
+        model = models.get(key)
+        _log.info("===== %s 시작 =====", model.key)
+
+        if not model.weights.is_dir():
+            status.append((model.key, "weights", "SKIP 가중치 없음"))
+            continue
+        if preflight.check(model):
+            status.append((model.key, "preflight", "FAIL"))
+            continue
+
+        for spec in ("off", "on"):
+            if spec == "on" and not model.supports_spec_decoding():
+                status.append((model.key, f"bench-spec-{spec}", "SKIP MTP 미지원"))
+                continue
+            argv = argparse.Namespace(
+                model=model.key,
+                mode="uv",
+                port=args.port,
+                spec=spec,
+                out=None,
+                no_warmup=False,
+            )
+            rc = cmd_bench(argv)
+            status.append((model.key, f"bench-spec-{spec}", "OK" if rc == 0 else f"FAIL rc={rc}"))
+
+        if model.serve_script("docker").is_file():
+            argv = argparse.Namespace(model=model.key, mode="docker", port=args.port, spec="off")
+            rc = cmd_verify(argv)
+            status.append((model.key, "verify-docker", "PASS" if rc == 0 else f"FAIL rc={rc}"))
+
+    gpu.stop_all()
+    print("\n=== 요약 ===")
+    for key, stage, res in status:
+        print(f"  {key:24s} {stage:18s} {res}")
+    return 0 if all("FAIL" not in r for _, _, r in status) else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="python -m runner", description=__doc__)
+    ap.add_argument("-v", "--verbose", action="store_true")
+    sub = ap.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("list", help="모델 레지스트리 출력").set_defaults(func=cmd_list)
+
+    p = sub.add_parser("preflight", help="환경 점검")
+    p.add_argument("model")
+    p.add_argument("--no-deepgemm", action="store_true")
+    p.set_defaults(func=cmd_preflight)
+
+    p = sub.add_parser("verify", help="기동 + 정답 검증")
+    p.add_argument("model")
+    p.add_argument("--mode", choices=("uv", "docker"), default="uv")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--spec", choices=("on", "off"), default="off")
+    p.set_defaults(func=cmd_verify)
+
+    p = sub.add_parser("bench", help="기동 + 벤치마크")
+    p.add_argument("model")
+    p.add_argument("--mode", choices=("uv", "docker"), default="uv")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--spec", choices=("on", "off"), default="off")
+    p.add_argument("--out", help="결과 디렉터리 (기본: models/<key>/bench-results-spec-<spec>)")
+    p.add_argument("--no-warmup", action="store_true", help="워밍업 런 생략 (권장하지 않음)")
+    p.set_defaults(func=cmd_bench)
+
+    p = sub.add_parser("summary", help="결과 표 출력")
+    p.add_argument("result_dir")
+    p.add_argument("--label")
+    p.set_defaults(func=cmd_summary)
+
+    p = sub.add_parser("compare", help="두 런 비교")
+    p.add_argument("dir_a")
+    p.add_argument("dir_b")
+    p.add_argument("--label-a", default="A")
+    p.add_argument("--label-b", default="B")
+    p.set_defaults(func=cmd_compare)
+
+    sub.add_parser("overview", help="모델 간 비교표").set_defaults(func=cmd_overview)
+
+    p = sub.add_parser("estimate", help="HBM 적합성 판정 (다운로드 전)")
+    p.add_argument("repo", nargs="?", help="HF repo id. 생략하면 대화형으로 묻습니다")
+    p.add_argument("--params", type=float, help="총 파라미터 수 (B). repo를 모를 때만")
+    p.add_argument("--precision", default="fp8", help="fp8 / nvfp4 / bf16 (--params와 함께)")
+    p.add_argument("--gpu", default=estimate.DEFAULT_GPU, help=f"{', '.join(estimate.GPUS)}")
+    p.add_argument("--gpus", type=int, default=estimate.DEFAULT_COUNT)
+    p.add_argument("--ctx", type=int, default=estimate.DEFAULT_CTX)
+    p.add_argument("--util", type=float, default=estimate.DEFAULT_UTIL, help="gpu-memory-utilization")
+    p.set_defaults(func=cmd_estimate)
+
+    p = sub.add_parser("run-all", help="전체 파이프라인")
+    p.add_argument("models", nargs="*")
+    p.add_argument("--port", type=int, default=8000)
+    p.set_defaults(func=cmd_run_all)
+
+    return ap
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    path = log.setup(LOG_DIR, f"runner-{args.command}", verbose=args.verbose)
+    _log.debug("실행 로그: %s", path)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

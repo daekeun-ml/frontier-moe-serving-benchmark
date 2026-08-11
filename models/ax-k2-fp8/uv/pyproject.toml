@@ -1,0 +1,62 @@
+[project]
+name = "ax-k2-fp8-serving"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    # 0.26.0 stable을 씁니다. 모델 카드는 SKT-AI/vllm 포크(upstream v0.23.0 기반)를
+    # 안내하지만, 그 포크의 A.X K2 지원분만 0.26.0에 이식했습니다.
+    # (scripts/patch-axk2-support.sh, 근거는 benchmark.md)
+    #
+    # 왜 포크를 그대로 쓰지 않는가: 이 저장소의 다른 7개는 0.26.0에서 측정했습니다.
+    # v0.23.0에서 측정하면 vLLM 3개 릴리스 차이가 모델 차이와 섞여 비교가 불가능합니다.
+    #
+    # 이식이 가능한 근거: SKT의 A.X K2 커밋은 파일 2개 추가 + 기존 파일 6줄
+    # (전부 등록 테이블 한 줄 추가), 삭제 0줄입니다. axk2.py가 import하는 vLLM
+    # 내부 심볼 30개 모듈을 검사해 0.26.0에서 결손 0건을 확인했습니다.
+    # A.X K2가 기반으로 삼는 sparse attention 인프라(SparseAttnIndexer,
+    # mla.indexer, MLAAttentionSpec)가 DeepSeek-V3.2 지원으로 이미 들어와 있습니다.
+    #
+    # ⚠️ nightly(0.26.1rc1.dev)에서는 FusedMoE가 다른 위치로 옮겨져 이식이
+    #    맞지 않습니다. 이 모델은 0.26.0에 고정합니다.
+    "vllm==0.26.0",
+
+    # FlashInfer 사전 컴파일 커널. 없으면 기동 중에 ptxas로 커널을 하나씩 JIT
+    # 컴파일해서 수십 분이 걸립니다. A.X K2는 sparse MLA 커널을 쓰므로 특히
+    # 커널 수가 많습니다(모델 카드도 첫 기동이 커널 작업에 지배된다고 안내).
+    # 버전은 vLLM이 pin한 flashinfer-python과 정확히 같아야 하고, PyPI에 없어서
+    # 아래 [[tool.uv.index]]로 flashinfer.ai 인덱스를 지정합니다.
+    "flashinfer-jit-cache==0.6.14",
+]
+
+# DeepGEMM 소스 빌드에만 필요한 도구. A.X K2는 블록 스케일 FP8
+# (weight_block_size [128,128])이라 DeepGEMM이 FP8 성능 경로에 쓰입니다.
+[dependency-groups]
+build = [
+    "setuptools",
+    "wheel",
+]
+
+# nvcc(13.3.73)와 CUDA runtime 헤더 버전이 정확히 같아야 cccl의 호환성 체크를
+# 통과합니다. torch는 13.0.96을 요구하므로 그대로 두면 컴파일이 깨집니다
+# ("CUDA compiler and CUDA toolkit headers are incompatible").
+#
+# cutlass-dsl은 4.7.0으로 올립니다. vLLM 0.26.0이 pin하는 4.6.0에는 FA4 SM100
+# split-KV 커널이 컴파일되지 않는 버그가 있습니다(vllm#51286).
+# 근거는 troubleshooting/uv-native-setup-b200.md 9번 항목입니다.
+[tool.uv]
+override-dependencies = [
+    "nvidia-cutlass-dsl==4.7.0",
+    "nvidia-cutlass-dsl-libs-cu13==4.7.0",
+    "nvidia-cutlass-dsl-libs-base==4.7.0",
+    "nvidia-cutlass-dsl-libs-core==4.7.0",
+    "nvidia-cuda-runtime==13.3.29",
+]
+
+# flashinfer-jit-cache는 PyPI에 없습니다. cu130 = CUDA 13.0 계열.
+[[tool.uv.index]]
+name = "flashinfer"
+url = "https://flashinfer.ai/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+flashinfer-jit-cache = { index = "flashinfer" }

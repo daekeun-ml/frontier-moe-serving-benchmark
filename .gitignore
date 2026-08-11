@@ -1,0 +1,21 @@
+# uv 가상환경 (모델당 0.2~10 GiB)
+**/.venv/
+**/__pycache__/
+*.pyc
+
+# 벤치마크 결과
+# 기본적으로 모든 bench-results* 를 제외하고, 최종 결과 두 세트의 JSON만 예외로
+# 허용합니다. runner overview / compare / summary가 이 JSON을 읽습니다.
+# 중간 산출물(-mtp, -nomtp, -spec, -nospec, -off2 등)과 원본 로그는 제외됩니다.
+**/bench-results*/
+!**/bench-results-spec-off/
+!**/bench-results-spec-on/
+**/bench-results-spec-off/*.log
+**/bench-results-spec-on/*.log
+
+# 에이전트 툴링 상태
+.omc/
+**/.omc/
+
+# 파이프라인 실행 로그
+.logs/

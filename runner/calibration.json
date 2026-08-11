@@ -1,0 +1,152 @@
+{
+  "meta": {
+    "measured_at": "2026-08-09 ~ 2026-08-10",
+    "gpu": "NVIDIA B200 x8",
+    "hbm_gib_per_gpu_reported_by_vllm": 178.34,
+    "hbm_gib_per_gpu_nvidia_smi": 179.06,
+    "vllm": "0.26.0 (K-EXAONE 2개는 0.26.1rc1.dev, A.X-K2는 0.26.0 + axk2 이식)",
+    "driver": "595.71.05",
+    "cuda": "13.2",
+    "note": "bytes_per_token = Available KV cache memory / GPU KV cache size, vLLM 로그에서 직접 읽음"
+  },
+  "models": {
+    "deepseek-v4-pro-fp8": {
+      "repo": "deepseek-ai/DeepSeek-V4-Pro",
+      "bytes_per_token": 73526,
+      "spread_pct": 0.0,
+      "samples": 1,
+      "measured_ctx": 131072,
+      "kv_dtype": "fp8",
+      "overhead_gib": 13.17,
+      "util": 0.92,
+      "mtp_ratio": 1.001
+    },
+    "glm-5.2-fp8": {
+      "repo": "zai-org/GLM-5.2-FP8",
+      "bytes_per_token": 47703,
+      "spread_pct": 0.0,
+      "samples": 1,
+      "measured_ctx": 131072,
+      "kv_dtype": "fp8_e4m3",
+      "overhead_gib": 5.28,
+      "util": 0.92,
+      "mtp_ratio": 1.015
+    },
+    "inkling-nvfp4": {
+      "repo": "thinkingmachines/Inkling-NVFP4",
+      "bytes_per_token": 46710,
+      "spread_pct": 0.0,
+      "samples": 3,
+      "measured_ctx": 131072,
+      "kv_dtype": "auto",
+      "overhead_gib": 3.68,
+      "util": 0.92,
+      "mtp_ratio": 1.152
+    },
+    "k-exaone-2.0-fp8": {
+      "repo": "LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8",
+      "bytes_per_token": 14007,
+      "spread_pct": 0.15,
+      "samples": 4,
+      "measured_ctx": 131072,
+      "kv_dtype": "auto",
+      "overhead_gib": 6.8,
+      "util": 0.9,
+      "mtp_ratio": 1.009
+    },
+    "k-exaone-2.0-nvfp4": {
+      "repo": "LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4",
+      "bytes_per_token": 7000,
+      "spread_pct": 0.0,
+      "samples": 1,
+      "measured_ctx": 131072,
+      "kv_dtype": "fp8_e4m3",
+      "overhead_gib": 3.76,
+      "util": 0.9,
+      "mtp_ratio": 1.009
+    },
+    "mimo-2.5-pro-fp8": {
+      "repo": "XiaomiMiMo/MiMo-V2.5-Pro",
+      "bytes_per_token": 7005,
+      "spread_pct": 0.01,
+      "samples": 3,
+      "measured_ctx": 1048576,
+      "kv_dtype": "auto",
+      "overhead_gib": 3.25,
+      "util": 0.95,
+      "mtp_ratio": 1.014
+    },
+    "nemotron-3-ultra-bf16": {
+      "repo": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+      "bytes_per_token": 3317,
+      "spread_pct": 0.0,
+      "samples": 2,
+      "measured_ctx": 262144,
+      "kv_dtype": "fp8",
+      "overhead_gib": 9.52,
+      "util": 0.9,
+      "mtp_ratio": 1.396
+    },
+    "ring-2.6-1t-fp8": {
+      "repo": "inclusionAI/Ring-2.6-1T",
+      "bytes_per_token": 11678,
+      "spread_pct": 0.01,
+      "samples": 3,
+      "measured_ctx": 131072,
+      "kv_dtype": "auto",
+      "overhead_gib": 2.78,
+      "util": 0.92,
+      "mtp_ratio": null
+    },
+    "ax-k2-fp8": {
+      "repo": "skt/A.X-K2",
+      "bytes_per_token": 78322,
+      "spread_pct": 0.0,
+      "samples": 1,
+      "measured_ctx": 131072,
+      "kv_dtype": "auto",
+      "overhead_gib": 8.72,
+      "util": 0.9,
+      "mtp_ratio": null
+    }
+  },
+  "bytes_per_param": {
+    "fp8": {
+      "min": 0.54,
+      "max": 1.042,
+      "n": 6
+    },
+    "nvfp4": {
+      "min": 0.607,
+      "max": 0.702,
+      "n": 2
+    },
+    "bf16": {
+      "min": 2.038,
+      "max": 2.038,
+      "n": 1
+    }
+  },
+  "weights_gib": {
+    "glm-5.2-fp8": 703.7,
+    "deepseek-v4-pro-fp8": 805.3,
+    "mimo-2.5-pro-fp8": 962.4,
+    "ring-2.6-1t-fp8": 970.3,
+    "ax-k2-fp8": 646.7,
+    "k-exaone-2.0-fp8": 700.4,
+    "inkling-nvfp4": 551.3,
+    "k-exaone-2.0-nvfp4": 490.2,
+    "nemotron-3-ultra-bf16": 1044.1
+  },
+  "params_b": {
+    "glm-5.2-fp8": 743,
+    "deepseek-v4-pro-fp8": 1600,
+    "mimo-2.5-pro-fp8": 1020,
+    "ring-2.6-1t-fp8": 1000,
+    "ax-k2-fp8": 688,
+    "k-exaone-2.0-fp8": 750,
+    "inkling-nvfp4": 975,
+    "k-exaone-2.0-nvfp4": 750,
+    "nemotron-3-ultra-bf16": 550
+  }
+}
