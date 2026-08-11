@@ -7,7 +7,7 @@
     "vllm": "0.26.0 (K-EXAONE 2개는 0.26.1rc1.dev, A.X-K2는 0.26.0 + axk2 이식)",
     "driver": "595.71.05",
     "cuda": "13.2",
-    "note": "bytes_per_token = Available KV cache memory / GPU KV cache size, vLLM 로그에서 직접 읽음"
+    "note": "bytes_per_token = Available KV cache memory / GPU KV cache size, vLLM 로그에서 직접 읽음. tp/gpu/vllm 필드는 그 값을 어떤 구성에서 얻었는지를 표시합니다"
   },
   "models": {
     "deepseek-v4-pro-fp8": {
@@ -19,7 +19,10 @@
       "kv_dtype": "fp8",
       "overhead_gib": 13.17,
       "util": 0.92,
-      "mtp_ratio": 1.001
+      "mtp_ratio": 1.001,
+      "tp": 8,
+      "gpu": "b200",
+      "vllm": "0.26.0"
     },
     "glm-5.2-fp8": {
       "repo": "zai-org/GLM-5.2-FP8",
@@ -30,7 +33,10 @@
       "kv_dtype": "fp8_e4m3",
       "overhead_gib": 5.28,
       "util": 0.92,
-      "mtp_ratio": 1.015
+      "mtp_ratio": 1.015,
+      "tp": 8,
+      "gpu": "b200",
+      "vllm": "0.26.0"
     },
     "inkling-nvfp4": {
       "repo": "thinkingmachines/Inkling-NVFP4",
@@ -41,7 +47,10 @@
       "kv_dtype": "auto",
       "overhead_gib": 3.68,
       "util": 0.92,
-      "mtp_ratio": 1.152
+      "mtp_ratio": 1.152,
+      "tp": 8,
+      "gpu": "b200",
+      "vllm": "0.26.0"
     },
     "k-exaone-2.0-fp8": {
       "repo": "LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8",
@@ -52,7 +61,10 @@
       "kv_dtype": "auto",
       "overhead_gib": 6.8,
       "util": 0.9,
-      "mtp_ratio": 1.009
+      "mtp_ratio": 1.009,
+      "tp": 8,
+      "gpu": "b200",
+      "vllm": "0.26.1rc1.dev"
     },
     "k-exaone-2.0-nvfp4": {
       "repo": "LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4",
@@ -63,7 +75,10 @@
       "kv_dtype": "fp8_e4m3",
       "overhead_gib": 3.76,
       "util": 0.9,
-      "mtp_ratio": 1.009
+      "mtp_ratio": 1.009,
+      "tp": 8,
+      "gpu": "b200",
+      "vllm": "0.26.1rc1.dev"
     },
     "mimo-2.5-pro-fp8": {
       "repo": "XiaomiMiMo/MiMo-V2.5-Pro",
@@ -74,7 +89,10 @@
       "kv_dtype": "auto",
       "overhead_gib": 3.25,
       "util": 0.95,
-      "mtp_ratio": 1.014
+      "mtp_ratio": 1.014,
+      "tp": 8,
+      "gpu": "b200",
+      "vllm": "0.26.0"
     },
     "nemotron-3-ultra-bf16": {
       "repo": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
@@ -85,7 +103,10 @@
       "kv_dtype": "fp8",
       "overhead_gib": 9.52,
       "util": 0.9,
-      "mtp_ratio": 1.396
+      "mtp_ratio": 1.396,
+      "tp": 8,
+      "gpu": "b200",
+      "vllm": "0.26.0"
     },
     "ring-2.6-1t-fp8": {
       "repo": "inclusionAI/Ring-2.6-1T",
@@ -96,7 +117,10 @@
       "kv_dtype": "auto",
       "overhead_gib": 2.78,
       "util": 0.92,
-      "mtp_ratio": null
+      "mtp_ratio": null,
+      "tp": 8,
+      "gpu": "b200",
+      "vllm": "0.26.0"
     },
     "ax-k2-fp8": {
       "repo": "skt/A.X-K2",
@@ -107,7 +131,25 @@
       "kv_dtype": "auto",
       "overhead_gib": 8.72,
       "util": 0.9,
-      "mtp_ratio": null
+      "mtp_ratio": null,
+      "tp": 8,
+      "gpu": "b200",
+      "vllm": "0.26.0 + axk2 backport"
+    },
+    "deepseek-v4-flash-0731": {
+      "repo": "deepseek-ai/DeepSeek-V4-Flash-0731",
+      "bytes_per_token": 27598,
+      "spread_pct": 0.0,
+      "samples": 1,
+      "measured_ctx": 131072,
+      "kv_dtype": "unknown",
+      "overhead_gib": 4.26,
+      "util": 0.92,
+      "mtp_ratio": null,
+      "tp": 2,
+      "gpu": "rtx6000pro",
+      "vllm": "0.25.0",
+      "note": "외부 측정: daekeun-ml/deepseek-v4-flash-serving-guide. 이 저장소의 B200 8장 측정과 하드웨어와 vLLM 버전이 다릅니다"
     }
   },
   "bytes_per_param": {

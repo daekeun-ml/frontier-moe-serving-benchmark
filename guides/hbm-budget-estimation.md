@@ -51,13 +51,13 @@ KV       unknown  [unverified]  MLA. 6% off on the 1 measured model of this kind
 GPU 6종을 한 번에 판정하고, 몇 장이 필요한지와 남는 메모리를 함께 보여줍니다.
 Kimi-K3-NVFP4는 B300 7장에서만 들어갑니다. B200은 8장을 다 써도 355 GiB 모자랍니다.
 
-`*` 표시는 사양 기반 추정치입니다. B200만 실측입니다. `nvidia-smi`가 GPU당
-183,359 MiB(179.06 GiB)를 보고하는데 vLLM은 178.34 GiB를 봅니다. 0.4% 예약이고,
+`*` 표시는 사양 기반 추정치입니다. B200과 RTX 6000 Pro는 실측입니다. B200은 `nvidia-smi`가
+GPU당 183,359 MiB(179.06 GiB)를 보고하는데 vLLM은 178.34 GiB를 봅니다. 0.4% 예약이고,
 나머지 GPU는 같은 비율을 적용했습니다.
 
 이 저장소가 실제로 서빙한 9개 체크포인트는 B200에서 전부 들어가고, Kimi-K3 계열만
-못 들어갑니다. 실측 테이블에 있는 모델은 B200 8장의 KV 토큰 수까지 **오차 0.19% 이내로**
-재현합니다(9개 검증).
+못 들어갑니다. 실측 테이블에 있는 모델은 KV 토큰 수까지 **오차 0.29% 이내로** 재현합니다.
+검증 대상은 10건이고 하드웨어 2종(B200, RTX 6000 Pro), TP 2종, vLLM 3버전을 아우릅니다.
 
 세 가지 주의점이 있습니다.
 
@@ -87,35 +87,46 @@ rank 단위로 보고합니다.
 
 오버헤드가 모델마다 2.78~13.17 GiB로 4.7배 갈리고(중위 5.3), 그 폭이 GPU 한 장을
 가르는 경우가 있습니다. 그래서 실측 테이블에 없는 모델은 장수를 범위로 답합니다.
+`2-3 GPU`는 오버헤드가 낮으면 2장, 높으면 3장이라는 뜻이고 `free`는 낮은 쪽 기준입니다.
+
+**이 표기는 실제 반례로 고쳤습니다.** 처음에는 상한(13.2 GiB)만 적용해 DeepSeek-V4-Flash가
+3장이 필요하다고 답했는데, RTX 6000 Pro 2장에서 서빙한 사례가 나왔습니다. 그 구성을
+실측으로 넣어보니 오버헤드가 **4.26 GiB**로 밴드 하단이었습니다.
 
 ```
 deepseek-ai/DeepSeek-V4-Flash-0731
 weights  155.4 GiB  [lookup]  48 shards, I8 296.4B, F8_E4M3 6.3B, BF16 1.5B, F32 0.0B
 
-GPU                       per GPU    min     free   free @8  verdict     
--------------------------------------------------------------------------
-RTX 6000 Pro Blackwell *     95.2    2-3      +10      +424  OK (2-3 GPU)
-A100 80GB *                  79.7      3      +51      +313  OK (3 GPU)  
-H100 80GB *                  79.3      3      +50      +310  OK (3 GPU)  
-H200 141GB *                139.9      2      +91      +746  OK (2 GPU)  
-B200                        178.3    1-2       +2    +1,023  OK (1-2 GPU)
-B300 *                      286.9      1     +100    +1,805  OK (1 GPU)  
-
-basis    util 0.9, overhead 2.8-13.2 GiB/GPU (measured band), max 8 GPUs per node
-         * is spec-derived. Only B200 is measured
-         min = fewest GPUs holding the weights, a range means the
-               overhead band straddles a card. free is at the low end
-         overhead was only ever measured at TP8; it is smaller at TP2
-KV       unknown  [unverified]  MLA + sparse indexer. 18% off on the 1 measured model of this kind
-         No measured basis, so KV is left unanswered. Read the weights verdict only
+GPU                       per GPU    min     free       KV @2  concurrent  verdict     
+---------------------------------------------------------------------------------------
+RTX 6000 Pro Blackwell       97.5      2      +15     300,646        2.3x  OK (2 GPU)  
+A100 80GB *                  79.7      3      +52           -           -  OK (3 GPU)  
+H100 80GB *                  79.3      3      +51           -           -  OK (3 GPU)  
+H200 141GB *                139.9      2      +93   1,818,311       13.9x  OK (2 GPU)  
+B200                        178.3      1       +4   3,194,232       24.4x  OK (1 GPU)  
+B300 *                      286.9      1     +104   7,080,027       54.0x  OK (1 GPU)
 ```
 
-`2-3 GPU`는 오버헤드가 낮으면 2장, 높으면 3장이라는 뜻입니다. `free`는 낮은 쪽 기준입니다.
+측정한 것을 그대로 되짚습니다. KV 300,646 토큰과 동시요청 2.3배가 실측
+(301,529 토큰, 2.30배)과 0.29% 차이로 맞습니다.
 
-**이 표기는 실제 반례로 고쳤습니다.** 처음에는 상한(13.2 GiB)만 적용해 3장이 필요하다고
-답했는데, DeepSeek-V4-Flash를 RTX 6000 Pro 2장에서 서빙한 사례가 나왔습니다.
-실측 오버헤드 9건이 **전부 TP8**이고, 통신 버퍼는 TP 크기에 따라 커지므로 TP2에서는
-이 범위보다 작습니다. 상한만 쓰면 되는 구성을 안 된다고 답하게 됩니다.
+## 두 가지를 실측으로 바꿨습니다
+
+이 반례가 추정치 두 개를 실측으로 교체했습니다.
+
+| 항목 | 전 | 후 | 차이 |
+|---|---|---|---|
+| RTX 6000 Pro usable | 95.2 GiB (사양 추정) | **97.5 GiB (실측)** | 2.7 GiB 낮게 잡고 있었음 |
+| TP2 오버헤드 | 없음 (TP8만 9건) | **4.26 GiB/GPU** | 밴드 하단 확인 |
+
+RTX 6000 Pro는 `nvidia-smi`가 97.9 GiB를 보고합니다. 사양 기반 추정이 2.7 GiB 낮았고,
+이것이 나머지 `*` 표시 행에서 기대할 오차의 크기입니다.
+
+## KV는 측정한 TP에서만 답합니다
+
+GQA는 KV를 kv head로 분할하므로 GPU당 bytes/token이 TP 크기에 따라 달라집니다.
+그래서 표의 KV 컬럼은 그 값을 측정한 장수로 이름이 붙고(`KV @2`, `KV @8`),
+그보다 많은 장수가 필요한 GPU 행은 숫자 대신 `-`가 나옵니다. 외삽하지 않습니다.
 
 ## KV 예산은 아키텍처에 따라 답하지 않습니다
 
@@ -210,4 +221,5 @@ KimiK3ForConditionalGeneration, KimiK3MTPModel, KimiK25ForConditionalGeneration
 - [RedHatAI/Kimi-K3-NVFP4](https://huggingface.co/RedHatAI/Kimi-K3-NVFP4) (모델 카드, `--load-format instanttensor`와 `--reasoning-parser kimi_k3` 요구)
 - [moonshotai/Kimi-K3](https://huggingface.co/moonshotai/Kimi-K3) (원본, MXFP4)
 - [Deploying Kimi K3 on Amazon SageMaker HyperPod and Amazon EKS](https://aws.amazon.com/blogs/machine-learning/deploying-kimi-k3-on-amazon-sagemaker-hyperpod-and-amazon-eks/) (`ml.p6-b300.48xlarge` 8×B300 명시)
+- [deepseek-v4-flash-serving-guide](https://github.com/daekeun-ml/deepseek-v4-flash-serving-guide) (RTX 6000 Pro 2장 실측 출처. vLLM 0.25.0이라 이 저장소의 0.26.0과 버전이 다릅니다)
 - 기동에 성공한 뒤 겪는 문제는 [uv-native-setup-b200.md](../troubleshooting/uv-native-setup-b200.md), 측정 신뢰성은 [benchmark-integrity.md](../troubleshooting/benchmark-integrity.md)에 있습니다.

@@ -32,12 +32,14 @@ API = "https://huggingface.co/api/models"
 CALIBRATION = Path(__file__).parent / "calibration.json"
 
 # What vLLM can actually carve a KV budget from, not the marketing capacity.
-# B200 is measured: nvidia-smi reports 183,359 MiB (179.06 GiB) and vLLM sees
-# 178.34 GiB, a 0.4% reservation. The others apply that same ratio to the
-# capacity nvidia-smi reports, so treat them as estimates.
+# Two entries are measured: B200 (nvidia-smi 183,359 MiB = 179.06 GiB, vLLM sees
+# 178.34) and RTX 6000 Pro (nvidia-smi 97.9 GiB). The rest apply B200's 0.4%
+# reservation ratio to the capacity nvidia-smi reports, so treat them as
+# estimates. The RTX 6000 Pro figure started at 95.2 from spec and was 2.7 GiB
+# low, which is the size of error to expect from the unmeasured rows.
 GPUS: dict[str, tuple[float, str, bool]] = {
     #                usable GiB   label                     measured
-    "rtx6000pro":   (95.2,       "RTX 6000 Pro Blackwell",  False),
+    "rtx6000pro":   (97.5,       "RTX 6000 Pro Blackwell",  True),
     "a100":         (79.7,       "A100 80GB",               False),
     "h100":         (79.3,       "H100 80GB",               False),
     "h200":         (139.9,      "H200 141GB",              False),
@@ -56,11 +58,10 @@ DEFAULT_UTIL = 0.9
 # CUDA graphs. Measured 2.78-13.17 GiB across the 9 checkpoints (median 5.3), a
 # 4.7x spread, so it is a band rather than a constant.
 #
-# Every one of those numbers is from TP8. Communication buffers grow with the
-# TP size, so at TP2 the real cost sits below this band -- which is why the GPU
-# count is reported as a range instead of a single figure. Serving
-# DeepSeek-V4-Flash on 2x RTX 6000 Pro worked while the conservative end said
-# 3 were needed.
+# Those nine are all TP8. The one TP2 datapoint (DeepSeek-V4-Flash on 2x RTX
+# 6000 Pro) came out at 4.26 GiB, near the bottom of the band, which is why the
+# GPU count is reported as a range: applying only the conservative end had
+# called that working 2-GPU setup impossible.
 OVERHEAD_MIN, OVERHEAD_MAX = 2.8, 13.2
 
 # Architectures where computing KV from config was verified wrong by a wide
@@ -91,6 +92,10 @@ class KV:
     # default understates KV for the models that ran at a higher util.
     util: float | None = None
     overhead_gib: float | None = None
+    # GPU count the bytes_per_token was measured at. For GQA the cache is
+    # sharded by kv heads, so a per-GPU figure does not carry to another TP
+    # size; the KV column is therefore reported at this count, not extrapolated.
+    tp: int | None = None
 
 
 # Anything but a model page: rejected with a specific message rather than a 404.
@@ -187,6 +192,7 @@ def lookup_kv(repo: str, calib: dict) -> KV:
                 note=f"{key}, {calib['meta']['measured_at']}, ctx {m['measured_ctx']:,}",
                 util=m["util"],
                 overhead_gib=m["overhead_gib"],
+                tp=m.get("tp"),
             )
 
     try:
@@ -291,9 +297,12 @@ def fit_table(
     # Two columns per GPU: the fewest cards that hold the weights, and a full
     # node. The minimum tells you what you can get away with; the full node is
     # what you would actually run, and is what the measurements here used.
+    # KV is shown at the GPU count it was measured at, so nothing is
+    # extrapolated across TP sizes.
+    kv_n = kv.tp or MAX_PER_NODE
     cols = [("GPU", 24, False), ("per GPU", 9, True), ("min", 7, True), ("free", 9, True)]
     if kv.bytes_per_token:
-        cols += [(f"KV @{MAX_PER_NODE}", 12, True), ("concurrent", 12, True)]
+        cols += [(f"KV @{kv_n}", 12, True), ("concurrent", 12, True)]
     else:
         cols += [(f"free @{MAX_PER_NODE}", 10, True)]
     cols += [("  verdict", 14, False)]
@@ -307,7 +316,12 @@ def fit_table(
         # Per-GPU headroom is what bounds KV: under TP the cache is sharded,
         # not replicated, and vLLM reports both KV memory and token count per
         # rank. Multiplying by the GPU count would overstate it n-fold.
-        full = per_gpu * eff_util - overhead - w / MAX_PER_NODE
+        #
+        # KV is quoted at the TP the bytes/token was measured at. A GPU needing
+        # more cards than that cannot be evaluated from this datapoint, so it
+        # gets a dash instead of a number extrapolated across TP sizes.
+        kv_gpus = kv_n if kv.bytes_per_token else MAX_PER_NODE
+        full = per_gpu * eff_util - overhead - w / kv_gpus
 
         # "3" when both ends agree, "2-3" when the overhead band straddles a card.
         count = str(lo) if lo == hi else (f"{lo}-{hi}" if hi else f"{lo}+")
@@ -326,8 +340,11 @@ def fit_table(
             cells = [name, f"{per_gpu:.1f}", count,
                      f"{(per_gpu * eff_util - oh - w / n) * n:+,.0f}"]
             if kv.bytes_per_token:
-                tokens = int(full * GIB / kv.bytes_per_token)
-                cells += [f"{tokens:,}", f"{tokens / ctx:.1f}x"]
+                if n > kv_gpus or full <= 0:
+                    cells += ["-", "-"]
+                else:
+                    tokens = int(full * GIB / kv.bytes_per_token)
+                    cells += [f"{tokens:,}", f"{tokens / ctx:.1f}x"]
             else:
                 cells += [f"{full * MAX_PER_NODE:+,.0f}"]
             cells += [f"  OK ({count} GPU)"]
@@ -344,13 +361,13 @@ def fit_table(
     else:
         oh_note = f"overhead {OVERHEAD_MIN}-{OVERHEAD_MAX} GiB/GPU (measured band)"
     out.append(f"basis    util {eff_util}, {oh_note}, max {MAX_PER_NODE} GPUs per node")
-    out.append("         * is spec-derived. Only B200 is measured")
+    out.append("         * is spec-derived; B200 and RTX 6000 Pro are measured")
     out.append("         min = fewest GPUs holding the weights, a range means the")
     out.append("               overhead band straddles a card. free is at the low end")
-    out.append("         overhead was only ever measured at TP8; it is smaller at TP2")
+    out.append("         overhead is mostly from TP8; the one TP2 datapoint came out at 4.3")
     if kv.bytes_per_token:
         out.append(f"KV       {kv.bytes_per_token:,.0f} B/token per GPU  [{kv.source}]  {kv.note}")
-        out.append(f"         KV @{MAX_PER_NODE} and concurrent are for a full node at ctx {ctx:,}")
+        out.append(f"         KV @{kv_n} and concurrent are at TP{kv_n}, ctx {ctx:,}, as measured")
     else:
         out.append(f"KV       unknown  [{kv.source}]  {kv.note}")
         out.append("         No measured basis, so KV is left unanswered. Read the weights verdict only")
