@@ -51,19 +51,11 @@ python3 -m runner estimate https://huggingface.co/skt/A.X-K2   # URL, repo id �
 python3 -m runner estimate                                     # 인수 없으면 대화형
 ```
 
-```
-skt/A.X-K2
-weights  646.7 GiB  [lookup]  346 shards, F8_E4M3 689.2B, BF16 2.5B, F32 0.0B
+![runner estimate 실행 화면](images/estimate.png)
 
-GPU                       per GPU    min     free       KV @8  concurrent  verdict     
----------------------------------------------------------------------------------------
-RTX 6000 Pro Blackwell *     95.2     >8      -31           -           -  NO          
-A100 80GB *                  79.7     >8     -143           -           -  NO          
-H100 80GB *                  79.3     >8     -145           -           -  NO          
-H200 141GB *                139.9      6      +56     498,372        3.8x  OK (6 GPU)  
-B200                        178.3      5     +112     972,660        7.4x  OK (5 GPU)  
-B300 *                      286.9      3     +102   2,312,116       17.6x  OK (3 GPU)
-```
+위는 A.X-K2를 URL로 조회한 것이고, 아래는 인수 없이 실행해 대화형으로 물어본 것입니다.
+`min`이 가중치가 들어가는 최소 장수, `free`가 그때 남는 메모리입니다. `*`는 사양 기반
+추정치이고 B200과 RTX 6000 Pro만 실측입니다.
 
 실측 10건(B200 8장 9개 + RTX 6000 Pro 2장 1개)에서 KV 토큰 수까지 오차 0.29% 이내로
 재현하고, 실측이 없는 아키텍처는 숫자를 지어내지 않습니다. 판정 근거와 한계는
