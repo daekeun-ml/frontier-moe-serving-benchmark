@@ -329,6 +329,11 @@ chunked prefill이 여러 요청을 같은 스텝에 묶기 때문이고 이상 
   기능은 검증했지만(sparse 백엔드 활성, 정답과 tool calling 통과) 공식 조합은 아닙니다. Docker
   경로도 이미지에 이식을 적용할 수 없어 uv만 있습니다. 상세는 [axk2-vllm-backport.md](troubleshooting/axk2-vllm-backport.md)에 있습니다.
 
+## License
+
+MIT. 측정 결과와 문서, `runner` 코드에 적용됩니다. 각 모델 체크포인트는 배포처의
+라이선스를 따르므로 사용 전에 해당 모델 카드를 확인하세요.
+
 ## Disclaimer
 
 이 저장소는 저자의 개인 견해와 실측 경험을 정리한 것으로, 저자가 재직 중인 회사의 공식 문서나 입장을
