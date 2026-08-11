@@ -9,7 +9,7 @@ HuggingFace API만으로 파일 크기를 정확히 알 수 있으므로 다운�
 
 | 하려던 것 | 결과 |
 |---|---|
-| `RedHatAI/Kimi-K3-NVFP4`를 8×B200에 서빙 | **불가.** 가중치 1533.0 GiB > vLLM이 쓸 수 있는 HBM 1426.7 GiB |
+| `RedHatAI/Kimi-K3-NVFP4`를 8×B200에 서빙 | **불가.** 가중치 1533.0 GiB로 8장을 다 써도 355 GiB 모자랍니다 (B300 7장에서는 가능) |
 | NVFP4니까 원본보다 작을 것이라는 기대 | **틀렸습니다.** 원본 `moonshotai/Kimi-K3`가 이미 4-bit(MXFP4)이고, NVFP4 변환은 79.3 GiB 더 큽니다 |
 
 "NVFP4 = 용량 절감"은 원본이 BF16이나 FP8일 때만 성립합니다. 원본이 이미 4-bit면
@@ -22,26 +22,41 @@ API가 파일 크기를 알려주므로 다운로드가 필요 없습니다.
 
 ```bash
 python3 -m runner estimate RedHatAI/Kimi-K3-NVFP4
+python3 -m runner estimate https://huggingface.co/RedHatAI/Kimi-K3-NVFP4   # URL도 됩니다
+python3 -m runner estimate                                                # 대화형
 ```
 
 ```
 RedHatAI/Kimi-K3-NVFP4
-weights         1533.0 GiB  [lookup]  83 shards, 191.6 GiB/GPU at TP8
-dtype        U8 2722.7B, BF16 57.2B, F32 0.0B
-HBM             1426.7 GiB  (B200 x8, 178.34 per GPU)
-usable          1284.0 GiB  at util 0.9
-verdict      NO   over by 249.0 GiB on weights alone
+weights  1,533.0 GiB  [lookup]  83 shards, U8 2722.7B, BF16 57.2B, F32 0.0B
+
+GPU                       per GPU    min     free   free @8  verdict     
+-------------------------------------------------------------------------
+RTX 6000 Pro Blackwell *     95.2     >8     -870         -  NO          
+A100 80GB *                  79.7     >8     -982         -  NO          
+H100 80GB *                  79.3     >8     -984         -  NO          
+H200 141GB *                139.9     >8     -548         -  NO          
+B200                        178.3     >8     -271         -  NO          
+B300 *                      286.9      7     +255      +427  OK (7 GPU)  
+
+basis    util 0.9, overhead 2.8-13.2 GiB/GPU (measured band), max 8 GPUs per node
+         * is spec-derived. Only B200 is measured
+         min = fewest GPUs holding the weights, a range means the
+               overhead band straddles a card. free is at the low end
+         overhead was only ever measured at TP8; it is smaller at TP2
+KV       unknown  [unverified]  MLA. 6% off on the 1 measured model of this kind
+         No measured basis, so KV is left unanswered. Read the weights verdict only
 ```
 
-GPU당 191.6 GiB가 필요한데 B200 한 장이 178.3 GiB입니다. KV 캐시를 0으로 잡아도
-들어가지 않습니다.
+GPU 6종을 한 번에 판정하고, 몇 장이 필요한지와 남는 메모리를 함께 보여줍니다.
+Kimi-K3-NVFP4는 B300 7장에서만 들어갑니다. B200은 8장을 다 써도 355 GiB 모자랍니다.
 
-HBM 총량이 두 가지로 나오는 것이 정상입니다. `nvidia-smi`는 GPU당 183,359 MiB
-(합계 1432.5 GiB)를 보고하지만, vLLM이 KV를 잘라내는 기준은 ECC 예약 후 남는
-178.34 GiB(합계 1426.7 GiB)입니다. 5.8 GiB 차이이고 `runner estimate`는 뒤쪽을 씁니다.
+`*` 표시는 사양 기반 추정치입니다. B200만 실측입니다. `nvidia-smi`가 GPU당
+183,359 MiB(179.06 GiB)를 보고하는데 vLLM은 178.34 GiB를 봅니다. 0.4% 예약이고,
+나머지 GPU는 같은 비율을 적용했습니다.
 
-이 저장소가 실제로 서빙한 9개 체크포인트는 전부 `OK`로 판정되고 Kimi-K3 계열만 `NO`가
-나옵니다. 게다가 실측 테이블에 있는 모델은 KV 토큰 수까지 **오차 0.19% 이내로**
+이 저장소가 실제로 서빙한 9개 체크포인트는 B200에서 전부 들어가고, Kimi-K3 계열만
+못 들어갑니다. 실측 테이블에 있는 모델은 B200 8장의 KV 토큰 수까지 **오차 0.19% 이내로**
 재현합니다(9개 검증).
 
 세 가지 주의점이 있습니다.
@@ -63,8 +78,44 @@ CUDA 그래프가 추가로 필요합니다. 가중치와 KV를 뺀 나머지는
 2.78~13.17 GiB로 4.7배 갈리므로 상수로 두지 않고 범위로 다룹니다. 실측 테이블에 있는
 모델은 그 모델이 실제로 쓴 값을 씁니다.
 
-**3. TP8이면 가중치가 8장에 균등 분할된다고 가정합니다.** expert 수가 8로 나뉘지 않거나
-replicated 되는 텐서가 크면 GPU별 편차가 생깁니다.
+**3. 가중치가 GPU에 균등 분할된다고 가정합니다.** expert 수가 GPU 수로 나뉘지 않거나
+replicated 되는 텐서가 크면 GPU별 편차가 생깁니다. KV 토큰 수는 GPU당 여유로
+계산합니다. TP에서 KV는 복제되지 않고 분할되며, vLLM도 KV 메모리와 토큰 수를
+rank 단위로 보고합니다.
+
+## 필요 장수는 범위로 나옵니다
+
+오버헤드가 모델마다 2.78~13.17 GiB로 4.7배 갈리고(중위 5.3), 그 폭이 GPU 한 장을
+가르는 경우가 있습니다. 그래서 실측 테이블에 없는 모델은 장수를 범위로 답합니다.
+
+```
+deepseek-ai/DeepSeek-V4-Flash-0731
+weights  155.4 GiB  [lookup]  48 shards, I8 296.4B, F8_E4M3 6.3B, BF16 1.5B, F32 0.0B
+
+GPU                       per GPU    min     free   free @8  verdict     
+-------------------------------------------------------------------------
+RTX 6000 Pro Blackwell *     95.2    2-3      +10      +424  OK (2-3 GPU)
+A100 80GB *                  79.7      3      +51      +313  OK (3 GPU)  
+H100 80GB *                  79.3      3      +50      +310  OK (3 GPU)  
+H200 141GB *                139.9      2      +91      +746  OK (2 GPU)  
+B200                        178.3    1-2       +2    +1,023  OK (1-2 GPU)
+B300 *                      286.9      1     +100    +1,805  OK (1 GPU)  
+
+basis    util 0.9, overhead 2.8-13.2 GiB/GPU (measured band), max 8 GPUs per node
+         * is spec-derived. Only B200 is measured
+         min = fewest GPUs holding the weights, a range means the
+               overhead band straddles a card. free is at the low end
+         overhead was only ever measured at TP8; it is smaller at TP2
+KV       unknown  [unverified]  MLA + sparse indexer. 18% off on the 1 measured model of this kind
+         No measured basis, so KV is left unanswered. Read the weights verdict only
+```
+
+`2-3 GPU`는 오버헤드가 낮으면 2장, 높으면 3장이라는 뜻입니다. `free`는 낮은 쪽 기준입니다.
+
+**이 표기는 실제 반례로 고쳤습니다.** 처음에는 상한(13.2 GiB)만 적용해 3장이 필요하다고
+답했는데, DeepSeek-V4-Flash를 RTX 6000 Pro 2장에서 서빙한 사례가 나왔습니다.
+실측 오버헤드 9건이 **전부 TP8**이고, 통신 버퍼는 TP 크기에 따라 커지므로 TP2에서는
+이 범위보다 작습니다. 상한만 쓰면 되는 구성을 안 된다고 답하게 됩니다.
 
 ## KV 예산은 아키텍처에 따라 답하지 않습니다
 

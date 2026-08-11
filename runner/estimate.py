@@ -18,37 +18,56 @@ Two judgements with very different confidence, kept visibly separate:
 from __future__ import annotations
 
 import json
+import re
+import sys
+import unicodedata
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
+
+from . import log
 
 GIB = 1024**3
 API = "https://huggingface.co/api/models"
 CALIBRATION = Path(__file__).parent / "calibration.json"
 
-# nvidia-smi reports 183,359 MiB per B200; vLLM sees 178.34 GiB after ECC
-# reservation, which is what the KV budget is actually carved from.
-GPUS = {
-    "b200": 178.34,
-    "b300": 268.0,
-    "h200": 139.7,
-    "h100": 79.2,
+# What vLLM can actually carve a KV budget from, not the marketing capacity.
+# B200 is measured: nvidia-smi reports 183,359 MiB (179.06 GiB) and vLLM sees
+# 178.34 GiB, a 0.4% reservation. The others apply that same ratio to the
+# capacity nvidia-smi reports, so treat them as estimates.
+GPUS: dict[str, tuple[float, str, bool]] = {
+    #                usable GiB   label                     measured
+    "rtx6000pro":   (95.2,       "RTX 6000 Pro Blackwell",  False),
+    "a100":         (79.7,       "A100 80GB",               False),
+    "h100":         (79.3,       "H100 80GB",               False),
+    "h200":         (139.9,      "H200 141GB",              False),
+    "b200":         (178.34,     "B200",                    True),
+    "b300":         (286.9,      "B300",                    False),
 }
 DEFAULT_GPU = "b200"
 DEFAULT_COUNT = 8
+# One node holds at most this many GPUs, so anything needing more is
+# multi-node and out of scope for this repo.
+MAX_PER_NODE = 8
 DEFAULT_CTX = 131072
 DEFAULT_UTIL = 0.9
 
 # Per-GPU cost beyond weights and KV: activation peak, communication buffers,
-# CUDA graphs. Measured 2.78-13.17 GiB across the 9 checkpoints, so this is a
-# band rather than a constant.
+# CUDA graphs. Measured 2.78-13.17 GiB across the 9 checkpoints (median 5.3), a
+# 4.7x spread, so it is a band rather than a constant.
+#
+# Every one of those numbers is from TP8. Communication buffers grow with the
+# TP size, so at TP2 the real cost sits below this band -- which is why the GPU
+# count is reported as a range instead of a single figure. Serving
+# DeepSeek-V4-Flash on 2x RTX 6000 Pro worked while the conservative end said
+# 3 were needed.
 OVERHEAD_MIN, OVERHEAD_MAX = 2.8, 13.2
 
 # Architectures where computing KV from config was verified wrong by a wide
 # enough margin that reporting a number would mislead. Detected by config key.
 REFUSE = {
-    "num_kv_heads_for_linear_attn": "linear attention이 섞여 있습니다 (Ring 검증에서 0.13배)",
-    "use_sconv": "short convolution 캐시가 있습니다 (Inkling 검증에서 2.52배)",
+    "num_kv_heads_for_linear_attn": "mixes linear attention (verified 0.13x on Ring)",
+    "use_sconv": "has a short-convolution cache (verified 2.52x on Inkling)",
 }
 
 
@@ -74,6 +93,43 @@ class KV:
     overhead_gib: float | None = None
 
 
+# Anything but a model page: rejected with a specific message rather than a 404.
+_NOT_A_MODEL = {"datasets": "dataset", "spaces": "Space", "docs": "docs page",
+                "blog": "blog post", "papers": "paper page", "collections": "collection"}
+# Path segments the browser adds when you are not on the model's landing page.
+_SUBPAGES = {"tree", "blob", "resolve", "commits", "commit", "discussions",
+             "settings", "raw", "edit", "upload", "compare"}
+
+
+def parse_repo(text: str) -> str:
+    """Accept a HuggingFace URL or a bare repo id and return the repo id.
+
+    People generally have the browser URL, not the id, so pasting the address
+    bar has to work: with or without scheme, on hf.co, and from a subpage like
+    /tree/main or /blob/main/config.json.
+    """
+    raw = text.strip().strip("\"'").rstrip("/")
+    if not raw:
+        raise LookupError("nothing entered")
+
+    body = re.sub(r"^(https?://)?(www\.)?(huggingface\.co|hf\.co)/", "", raw, flags=re.I)
+    body = body.split("?")[0].split("#")[0]
+    parts = [seg for seg in body.split("/") if seg]
+
+    if parts and parts[0].lower() in _NOT_A_MODEL:
+        raise LookupError(f"that is a {_NOT_A_MODEL[parts[0].lower()]} URL, not a model: {raw}")
+
+    # Drop /tree/main, /blob/main/config.json and friends.
+    for i, seg in enumerate(parts):
+        if seg in _SUBPAGES:
+            parts = parts[:i]
+            break
+
+    if not parts or len(parts) > 2:
+        raise LookupError(f"not a recognisable model URL or repo id: {raw}")
+    return "/".join(parts)
+
+
 def _api(path: str) -> dict:
     req = urllib.request.Request(f"{API}/{path}", headers={"User-Agent": "runner-estimate"})
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -93,7 +149,7 @@ def lookup_weights(repo: str) -> Weights:
     meta = _api(f"{repo}?blobs=true")
     shards = [s for s in meta.get("siblings") or [] if s["rfilename"].endswith(".safetensors")]
     if not shards:
-        raise LookupError(f"{repo}: safetensors 파일이 없습니다")
+        raise LookupError(f"{repo}: no safetensors files")
     total = sum(s.get("size") or 0 for s in shards)
 
     params = (_api(repo).get("safetensors") or {}).get("parameters") or {}
@@ -112,12 +168,12 @@ def estimate_weights(params_b: float, precision: str, calib: dict) -> Weights:
     band = calib["bytes_per_param"].get(precision)
     if band is None:
         known = ", ".join(calib["bytes_per_param"])
-        raise LookupError(f"{precision}는 실측 근거가 없습니다. 사용 가능: {known}")
+        raise LookupError(f"no measured basis for {precision}. available: {known}")
     low = params_b * 1e9 * band["min"] / GIB
     high = params_b * 1e9 * band["max"] / GIB
     return Weights(
         gib=(low + high) / 2, shards=0, exact=False, low=low, high=high,
-        dtypes=f"{precision} 실측 {band['n']}개 기준 {band['min']}~{band['max']} bytes/param",
+        dtypes=f"{band['min']}-{band['max']} bytes/param, from {band['n']} measured {precision} checkpoints",
     )
 
 
@@ -136,7 +192,7 @@ def lookup_kv(repo: str, calib: dict) -> KV:
     try:
         cfg = _config(repo)
     except Exception:
-        return KV(None, "refused", "config를 읽을 수 없어 아키텍처를 분류하지 못했습니다")
+        return KV(None, "refused", "could not read config, so the architecture is unknown")
 
     tc = cfg.get("text_config") or cfg
     for key, why in REFUSE.items():
@@ -157,72 +213,166 @@ def _config(repo: str) -> dict:
 def _classify(tc: dict) -> tuple[str, str]:
     """Architecture family plus how far off the config-based math was for it."""
     if tc.get("index_topk"):
-        return "MLA + sparse indexer", "이 계열 실측 1개에서 18% 오차"
+        return "MLA + sparse indexer", "18% off on the 1 measured model of this kind"
     if tc.get("kv_lora_rank"):
-        return "MLA", "이 계열 실측 1개에서 6% 오차"
+        return "MLA", "6% off on the 1 measured model of this kind"
     if "layers_block_type" in tc:
-        return "hybrid Mamba", "이 계열 실측 1개에서 8% 오차"
+        return "hybrid Mamba", "8% off on the 1 measured model of this kind"
     if any(k in tc for k in ("sliding_windows", "local_layer_ids", "hybrid_layer_pattern", "layer_types")):
-        return "hybrid sliding-window", "이 계열 실측 3개에서 오차 0%"
-    return "plain GQA", "이 계열은 실측이 없습니다"
+        return "hybrid sliding-window", "0% off on the 3 measured models of this kind"
+    return "plain GQA", "no measured model of this kind"
 
 
-def report(
+def _min_gpus(weights_gib: float, per_gpu: float, util: float, overhead: float) -> int | None:
+    """Fewest GPUs whose usable memory holds the weights plus per-GPU overhead.
+
+    Returns None when even a full node is not enough, since this repo only
+    covers single-node serving.
+    """
+    for n in range(1, MAX_PER_NODE + 1):
+        if n * (per_gpu * util - overhead) >= weights_gib:
+            return n
+    return None
+
+
+def _min_gpu_range(
+    weights_gib: float, per_gpu: float, util: float, overhead: float | None
+) -> tuple[int | None, int | None]:
+    """(optimistic, conservative) GPU counts.
+
+    A measured checkpoint has one known overhead, so both ends agree. Otherwise
+    the measured band is applied at both ends, and the two answers can differ by
+    a card -- reporting only the conservative one would have called a working
+    2-GPU setup impossible.
+    """
+    if overhead is not None:
+        n = _min_gpus(weights_gib, per_gpu, util, overhead)
+        return n, n
+    return (_min_gpus(weights_gib, per_gpu, util, OVERHEAD_MIN),
+            _min_gpus(weights_gib, per_gpu, util, OVERHEAD_MAX))
+
+
+def _w(text: str) -> int:
+    """Display width, counting Hangul/CJK as two columns."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
+
+
+def _pad(text: str, width: int, right: bool = False) -> str:
+    gap = " " * max(0, width - _w(text))
+    return gap + text if right else text + gap
+
+
+def fit_table(
     weights: Weights,
     kv: KV,
-    gpu: str = DEFAULT_GPU,
-    count: int = DEFAULT_COUNT,
     ctx: int = DEFAULT_CTX,
     util: float = DEFAULT_UTIL,
 ) -> tuple[list[str], bool]:
-    """Render the verdict as log lines. Returns (lines, fits)."""
-    per_gpu = GPUS[gpu]
-    budget = per_gpu * count
-    # A measured checkpoint carries the util and overhead it actually ran at;
-    # falling back to one default understates KV for the ones served at 0.92-0.95.
-    measured_cfg = kv.util is not None and gpu == DEFAULT_GPU and count == DEFAULT_COUNT
-    if measured_cfg:
-        util = kv.util
-    usable = budget * util
+    """Per-GPU fit verdict across every GPU in GPUS. Returns (lines, fits anywhere).
+
+    Weights settle most cases, so they get their own column. KV appears only
+    when this checkpoint has a measured bytes/token: deriving it from config
+    was verified wrong by up to 8x, so no number is invented here.
+    """
+    w = weights.gib if weights.exact else weights.high
+    # Measured checkpoints carry the overhead they actually ran at. For the rest
+    # the band is applied at both ends, so the GPU count comes out as a range.
+    eff_util = kv.util if kv.util is not None else util
+    overhead = kv.overhead_gib if kv.overhead_gib is not None else OVERHEAD_MAX
 
     out = []
     if weights.exact:
-        out.append(f"  weights      {weights.gib:>9.1f} GiB  [lookup]  {weights.shards} shards, {weights.gib / count:.1f} GiB/GPU at TP{count}")
-        out.append(f"  dtype        {weights.dtypes}")
-        w_hi = weights.gib
+        out.append(f"weights  {w:,.1f} GiB  [lookup]  {weights.shards} shards, {weights.dtypes}")
     else:
-        out.append(f"  weights      {weights.low:>9.1f} ~ {weights.high:.1f} GiB  [estimated range]")
-        out.append(f"  basis        {weights.dtypes}")
-        w_hi = weights.high
+        out.append(f"weights  {weights.low:,.1f} ~ {weights.high:,.1f} GiB  [estimated range]")
+        out.append(f"         {weights.dtypes}")
+    out.append("")
 
-    out.append(f"  HBM          {budget:>9.1f} GiB  ({gpu.upper()} x{count}, {per_gpu} per GPU)")
-    out.append(f"  usable       {usable:>9.1f} GiB  at util {util}")
-
-    # Weights alone can settle it, as with Kimi-K3.
-    if w_hi >= usable:
-        out.append(f"  verdict      NO   over by {w_hi - usable:.1f} GiB on weights alone")
-        return out, False
-
-    if measured_cfg:
-        lo_oh = hi_oh = kv.overhead_gib
-        oh_note = f"overhead {kv.overhead_gib:.1f} GiB/GPU measured, util {util}"
-    else:
-        lo_oh, hi_oh = OVERHEAD_MAX, OVERHEAD_MIN
-        oh_note = f"overhead {OVERHEAD_MIN}-{OVERHEAD_MAX} GiB/GPU measured band"
-    free_min = usable - w_hi - lo_oh * count
-    free_max = usable - w_hi - hi_oh * count
-    out.append(f"  KV headroom  {free_min:>9.1f} ~ {free_max:.1f} GiB  total  ({free_min / count:.1f}-{free_max / count:.1f} per GPU, {oh_note})")
-
+    # Two columns per GPU: the fewest cards that hold the weights, and a full
+    # node. The minimum tells you what you can get away with; the full node is
+    # what you would actually run, and is what the measurements here used.
+    cols = [("GPU", 24, False), ("per GPU", 9, True), ("min", 7, True), ("free", 9, True)]
     if kv.bytes_per_token:
-        # bytes_per_token is per GPU (vLLM reports both KV memory and token
-        # count per rank under TP), so divide the per-GPU headroom, not the sum.
-        lo = int(free_min / count * GIB / kv.bytes_per_token)
-        hi = int(free_max / count * GIB / kv.bytes_per_token)
-        out.append(f"  KV/token     {kv.bytes_per_token:>9,.0f} B    per GPU  [{kv.source}]  {kv.note}")
-        out.append(f"  KV tokens    {lo:>9,} ~ {hi:,}")
-        out.append(f"  concurrency  {lo / ctx:>9.1f} ~ {hi / ctx:.1f}x  at ctx {ctx:,}")
-        out.append("  verdict      OK")
+        cols += [(f"KV @{MAX_PER_NODE}", 12, True), ("concurrent", 12, True)]
     else:
-        out.append(f"  KV/token     {'unknown':>9}      [{kv.source}]  {kv.note}")
-        out.append("  verdict      weights fit; KV budget not answered (no measured basis in this repo)")
-    return out, True
+        cols += [(f"free @{MAX_PER_NODE}", 10, True)]
+    cols += [("  verdict", 14, False)]
+
+    rows = []
+    fits_anywhere = False
+    for per_gpu, label, measured in GPUS.values():
+        lo, hi = _min_gpu_range(w, per_gpu, eff_util, kv.overhead_gib)
+        n = lo  # the optimistic end is what decides whether it fits at all
+        name = label if measured else label + " *"
+        # Per-GPU headroom is what bounds KV: under TP the cache is sharded,
+        # not replicated, and vLLM reports both KV memory and token count per
+        # rank. Multiplying by the GPU count would overstate it n-fold.
+        full = per_gpu * eff_util - overhead - w / MAX_PER_NODE
+
+        # "3" when both ends agree, "2-3" when the overhead band straddles a card.
+        count = str(lo) if lo == hi else (f"{lo}-{hi}" if hi else f"{lo}+")
+
+        if n is None:
+            # Shortfall at the optimistic end, which is the same overhead the
+            # min column used. Sign comes from the value, not a literal "-".
+            oh_lo = overhead if kv.overhead_gib is not None else OVERHEAD_MIN
+            short = w - MAX_PER_NODE * (per_gpu * eff_util - oh_lo)
+            cells = [name, f"{per_gpu:.1f}", f">{MAX_PER_NODE}", f"{-short:,.0f}"]
+            cells += ["-", "-"] if kv.bytes_per_token else ["-"]
+            cells += ["  NO"]
+        else:
+            fits_anywhere = True
+            oh = overhead if kv.overhead_gib is not None else OVERHEAD_MIN
+            cells = [name, f"{per_gpu:.1f}", count,
+                     f"{(per_gpu * eff_util - oh - w / n) * n:+,.0f}"]
+            if kv.bytes_per_token:
+                tokens = int(full * GIB / kv.bytes_per_token)
+                cells += [f"{tokens:,}", f"{tokens / ctx:.1f}x"]
+            else:
+                cells += [f"{full * MAX_PER_NODE:+,.0f}"]
+            cells += [f"  OK ({count} GPU)"]
+        rows.append(cells)
+
+    out.append("".join(_pad(h, wd, r) for h, wd, r in cols))
+    out.append("-" * sum(wd for _, wd, _ in cols))
+    for cells in rows:
+        out.append("".join(_pad(c, wd, r) for c, (_, wd, r) in zip(cells, cols)))
+
+    out.append("")
+    if kv.overhead_gib is not None:
+        oh_note = f"overhead {overhead:.1f} GiB/GPU (measured on this model)"
+    else:
+        oh_note = f"overhead {OVERHEAD_MIN}-{OVERHEAD_MAX} GiB/GPU (measured band)"
+    out.append(f"basis    util {eff_util}, {oh_note}, max {MAX_PER_NODE} GPUs per node")
+    out.append("         * is spec-derived. Only B200 is measured")
+    out.append("         min = fewest GPUs holding the weights, a range means the")
+    out.append("               overhead band straddles a card. free is at the low end")
+    out.append("         overhead was only ever measured at TP8; it is smaller at TP2")
+    if kv.bytes_per_token:
+        out.append(f"KV       {kv.bytes_per_token:,.0f} B/token per GPU  [{kv.source}]  {kv.note}")
+        out.append(f"         KV @{MAX_PER_NODE} and concurrent are for a full node at ctx {ctx:,}")
+    else:
+        out.append(f"KV       unknown  [{kv.source}]  {kv.note}")
+        out.append("         No measured basis, so KV is left unanswered. Read the weights verdict only")
+    return out, fits_anywhere
+
+
+def emphasise(line: str) -> str:
+    """Colour verdicts and evidence labels when stdout is a terminal.
+
+    The table is printed rather than logged, so it needs its own colouring;
+    log.py only formats records going through the logger.
+    """
+    if not log.supports_colour(sys.stdout):
+        return line
+    for pattern, name in (
+        (r"\bOK\b", "green"), (r"\bNO\b", "red"),
+        (r"\[lookup\]", "green"), (r"\[measured\]", "green"),
+        (r"\[unverified\]", "yellow"), (r"\[refused\]", "yellow"),
+        (r"\[estimated range\]", "yellow"),
+    ):
+        line = re.sub(pattern, lambda m: f"{log._C['bold']}{log._C[name]}{m.group(0)}{log._C['reset']}", line)
+    # Dim the trailing note block so the table itself reads first.
+    if line.startswith(("basis", "KV", "         ")):
+        line = f"{log._C['dim']}{line}{log._C['reset']}"
+    return line

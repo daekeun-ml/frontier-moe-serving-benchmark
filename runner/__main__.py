@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import urllib.error
 import unicodedata
 from pathlib import Path
 
@@ -162,52 +163,60 @@ def cmd_estimate(args: argparse.Namespace) -> int:
 
     repo = args.repo
     params_b, precision = args.params, args.precision
-    gpu, count = args.gpu, args.gpus
     ctx, util = args.ctx, args.util
 
     # Interactive only when nothing was given, so scripts and CI stay unaffected.
     if not repo and not params_b:
-        _log.info("repo id를 알면 가중치를 정확히 조회합니다. 모르면 비우고 Enter를 누르세요")
-        repo = _ask("HF repo id")
+        _log.info("Paste the HuggingFace model URL, or type the repo id.")
+        _log.info("Leave it blank to size an unreleased model from a parameter count.")
+        repo = _ask("model URL or repo id")
         if not repo:
             bands = ", ".join(calib["bytes_per_param"])
             try:
-                params_b = float(_ask("총 파라미터 수 (B, 예: 700)", "700"))
+                params_b = float(_ask("total params in B (e.g. 700)", "700"))
             except ValueError:
-                _log.error("숫자를 입력하세요")
+                _log.error("enter a number")
                 return 2
-            precision = _ask(f"정밀도 ({bands})", "fp8")
-        gpu = _ask(f"GPU ({', '.join(estimate.GPUS)})", gpu)
+            precision = _ask(f"precision ({bands})", "fp8")
         try:
-            count = int(_ask("GPU 개수", str(count)))
-            ctx = int(_ask("컨텍스트 길이", str(ctx)))
+            ctx = int(_ask("context length", str(ctx)))
         except ValueError:
-            _log.error("숫자를 입력하세요")
+            _log.error("enter a number")
             return 2
-
-    if gpu not in estimate.GPUS:
-        _log.error("알 수 없는 GPU: %s (사용 가능: %s)", gpu, ", ".join(estimate.GPUS))
-        return 2
 
     try:
         if repo:
+            # Accepts a pasted browser URL as well as a bare id.
+            repo = estimate.parse_repo(repo)
             weights = estimate.lookup_weights(repo)
             kv = estimate.lookup_kv(repo, calib)
         else:
             weights = estimate.estimate_weights(params_b, precision, calib)
-            kv = estimate.KV(None, "refused", "repo id가 없어 아키텍처를 알 수 없습니다")
+            kv = estimate.KV(None, "refused", "no repo id, so the architecture is unknown")
     except LookupError as e:
         _log.error("%s", e)
         return 2
-    except Exception as e:  # network, 404, malformed json
-        _log.error("조회 실패: %s", e)
+    except urllib.error.HTTPError as e:
+        # HF answers 401 for both a missing repo and a private one, so it cannot
+        # be narrowed further from here.
+        if e.code in (401, 403, 404):
+            _log.error("%s: not found, or private and needs a token", repo)
+        else:
+            _log.error("lookup failed for %s: HTTP %s", repo, e.code)
+        return 2
+    except Exception as e:  # network, malformed json
+        _log.error("lookup failed: %s", e)
         return 2
 
     target = repo or f"{params_b}B {precision}"
-    lines, fits = estimate.report(weights, kv, gpu=gpu, count=count, ctx=ctx, util=util)
-    _log.info("%s", target)
+    lines, fits = estimate.fit_table(weights, kv, ctx=ctx, util=util)
+    # The table goes to stdout so a per-line "INFO cli" prefix does not break
+    # its columns, and so it can be piped. Diagnostics above still use _log.
+    print()
+    print(estimate.emphasise(target))
     for line in lines:
-        _log.info("%s", line)
+        print(estimate.emphasise(line))
+    print()
     return 0 if fits else 1
 
 
@@ -296,11 +305,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("overview", help="모델 간 비교표").set_defaults(func=cmd_overview)
 
     p = sub.add_parser("estimate", help="HBM 적합성 판정 (다운로드 전)")
-    p.add_argument("repo", nargs="?", help="HF repo id. 생략하면 대화형으로 묻습니다")
-    p.add_argument("--params", type=float, help="총 파라미터 수 (B). repo를 모를 때만")
-    p.add_argument("--precision", default="fp8", help="fp8 / nvfp4 / bf16 (--params와 함께)")
-    p.add_argument("--gpu", default=estimate.DEFAULT_GPU, help=f"{', '.join(estimate.GPUS)}")
-    p.add_argument("--gpus", type=int, default=estimate.DEFAULT_COUNT)
+    p.add_argument("repo", nargs="?", help="HF model URL or repo id. omit to be prompted")
+    p.add_argument("--params", type=float, help="total params in B, only when the repo is unknown")
+    p.add_argument("--precision", default="fp8", help="fp8 / nvfp4 / bf16, used with --params")
     p.add_argument("--ctx", type=int, default=estimate.DEFAULT_CTX)
     p.add_argument("--util", type=float, default=estimate.DEFAULT_UTIL, help="gpu-memory-utilization")
     p.set_defaults(func=cmd_estimate)

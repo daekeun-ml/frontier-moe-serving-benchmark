@@ -29,7 +29,6 @@ frontier MoE 모델을 단일 노드에 올릴 때 정작 필요한 정보가 �
 ## Getting Started
 
 ```bash
-python3 -m runner estimate <hf-repo-id>                  # 다운로드 전 HBM 판정 (생략하면 대화형)
 bash scripts/download.sh                                # 기본값 GLM-5.2-FP8, MODEL_ID로 변경
 bash scripts/download-queue.sh <model-id> ...           # 순차 다운로드 (9개 전체 약 6.7 TiB)
 cd models/<MODEL>/uv && bash setup.sh && bash serve.sh  # Option 1: uv
@@ -41,6 +40,34 @@ python3 -m runner overview                              # 9개 모델 종합표
 
 `list`, `preflight`, `summary`, `compare`, `run-all`도 있고, 두 기동 경로가 같은 KV 캐시 크기와
 정답을 냈습니다. A.X-K2는 vLLM에 모델 지원을 이식해야 해서 uv 경로만 있습니다.
+
+### 다운로드 전에: 들어갈지 먼저 확인
+
+가중치를 1.5 TB 내려받은 뒤에 "안 들어간다"를 알면 시간과 대역폭이 날아갑니다.
+HuggingFace 주소만 넣으면 GPU 6종에 대해 필요한 장수와 남는 메모리를 알려줍니다.
+
+```bash
+python3 -m runner estimate https://huggingface.co/skt/A.X-K2   # URL, repo id 둘 다 됩니다
+python3 -m runner estimate                                     # 인수 없으면 대화형
+```
+
+```
+skt/A.X-K2
+weights  646.7 GiB  [lookup]  346 shards, F8_E4M3 689.2B, BF16 2.5B, F32 0.0B
+
+GPU                       per GPU    min     free       KV @8  concurrent  verdict     
+---------------------------------------------------------------------------------------
+RTX 6000 Pro Blackwell *     95.2     >8      -31           -           -  NO          
+A100 80GB *                  79.7     >8     -143           -           -  NO          
+H100 80GB *                  79.3     >8     -145           -           -  NO          
+H200 141GB *                139.9      6      +56     498,372        3.8x  OK (6 GPU)  
+B200                        178.3      5     +112     972,660        7.4x  OK (5 GPU)  
+B300 *                      286.9      3     +102   2,312,116       17.6x  OK (3 GPU)
+```
+
+이 저장소가 실측한 9개는 KV 토큰 수까지 오차 0.19% 이내로 재현하고, 실측이 없는
+아키텍처는 숫자를 지어내지 않습니다. 판정 근거와 한계는
+[hbm-budget-estimation.md](guides/hbm-budget-estimation.md)에 있습니다.
 
 ## Benchmark Results
 
