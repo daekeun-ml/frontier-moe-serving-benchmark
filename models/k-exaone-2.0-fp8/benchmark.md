@@ -1,8 +1,9 @@
 # K-EXAONE-2.0-FP8 (750B-A37B) 서빙 벤치마크
 
-> **요약**: 750B / 37B active MoE의 FP8 변형이고, MTP off 기준 throughput과 KV 예산
-> (5,080,534 토큰)은 준수합니다. 이 저장소에서 유일하게 MTP가 작동하지 않는 사례이므로
-> (acceptance rate 0.0%, ITL/TPOT 1.00, 전 시나리오 -11~-27%) MTP는 꺼야 합니다.
+> **요약**: 750B / 37B active MoE의 FP8 변형입니다. MTP off 기준 S3 throughput은
+> 1,242.82 tok/s이고 KV 캐시는 5,080,534 토큰입니다. 이 저장소에서 유일하게 MTP가
+> 작동하지 않는 사례이므로(acceptance rate 0.0%, ITL/TPOT 1.00, 전 시나리오 -11~-27%)
+> MTP 비활성화를 권장합니다.
 > 주의할 점은 이 모델만 vLLM nightly + torch 2.13에서 측정했다는 것이고, 다른 6개
 > 모델과 수치를 직접 비교할 수 없습니다.
 
@@ -79,10 +80,10 @@ TPOT는 낮을수록 좋으므로 `-`가 느려진 것입니다.
 서버 로그도 같은 결론을 냅니다. `Draft acceptance rate: 0.0%`와
 `acceptance length: 1.00`이 관측 구간 39회 전부 동일하게 기록됩니다.
 
-따라서 위 표의 손실은 트레이드오프가 아니라 **순수한 오버헤드**입니다. draft를
+따라서 위 표의 성능 저하는 다른 이득과 맞바꾼 결과가 아니라 **추가 연산 overhead**입니다. draft를
 만들고 검증하는 연산만 추가되고 채택되는 토큰이 없습니다.
 
-**→ 이 체크포인트에서는 MTP를 끄는 것이 맞습니다.**
+**이 체크포인트에서는 MTP를 비활성화하는 편이 유리합니다.**
 
 ### 설정은 정상 적용됐습니다
 
@@ -134,7 +135,7 @@ vLLM 구현이나 설정 문제가 아니라 **FP8 체크포인트의 MTP 헤드
 `num_nextn_predict_layers: 1`이고 텐서도 `mtp.layers.0` 하나인데, vLLM이 layer 1개로 draft 4개를
 어떻게 처리하는지는 확인하지 않았습니다. draft 수를 바꿨을 때 수치가 달라졌다는 관측만 확실합니다.
 
-### throughput과 KV는 준수합니다
+### MTP off 기준 S3 throughput은 1,243 tok/s입니다
 
 MTP를 끈 상태의 절대 성능은 나쁘지 않습니다. 다만 vLLM 버전이 달라 아래 비교는
 참고용입니다.
@@ -150,7 +151,7 @@ MTP를 끈 상태의 절대 성능은 나쁘지 않습니다. 다만 vLLM 버전
 KV 5.08M 토큰은 MiMo(1M 컨텍스트)에 이어 두 번째입니다. `max-model-len`이 131072인데
 이만큼 확보되는 것은 FP8 가중치가 700 GiB로 절반만 쓰기 때문입니다.
 
-### latency predictability가 좋습니다
+### TTFT 변동이 작습니다
 
 TTFT p95/p50 비율입니다.
 
@@ -165,7 +166,7 @@ TTFT p95/p50 비율입니다.
 긴 입력(S4)에서도 1.4배에 머무릅니다. GLM-5.2는 5.9배, MiMo는 8.4배였습니다.
 chunked prefill의 계단 효과가 작게 나타납니다.
 
-## 왜 FP8인가
+## FP8 선택 근거
 
 4가지 변형 중 FP8을 골랐습니다. B200 8장 = 1432.5 GiB 기준 계산입니다.
 
@@ -206,9 +207,9 @@ python3 -m runner compare models/k-exaone-2.0-fp8/bench-results-spec-off \
                           --label-a "spec off" --label-b "spec on"
 ```
 
-## 기동 중 겪은 문제 2가지
+## 서버 기동 문제 2가지
 
-### 1. `--moe-backend auto`가 고르는 커널이 깨집니다
+### 1. `--moe-backend auto`가 선택한 kernel에서 오류가 발생합니다
 
 ```
 ValueError: gemm1_alpha, gemm1_beta, and gemm1_clamp_limit are only supported

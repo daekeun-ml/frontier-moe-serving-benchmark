@@ -118,10 +118,10 @@ on(3.10ms)에 이어 두 번째로 짧습니다. draft를 만드는 비용이 �
 Inkling-NVFP4에서도 같은 경향이 관측됩니다(c=8부터 손해). **NVFP4에서는 추측
 디코딩의 여지가 FP8보다 작습니다.**
 
-**→ 이 변형에서도 MTP를 끄는 것이 맞습니다.** 출력이 매우 긴 워크로드(S5 유형)만
+**이 변형에서도 MTP를 비활성화하는 편이 유리합니다.** 출력이 매우 긴 워크로드(S5 유형)만
 예외입니다.
 
-### latency predictability는 MTP off에서 좋습니다
+### MTP off에서 TTFT 변동이 작습니다
 
 TTFT p95/p50 비율입니다.
 
@@ -148,9 +148,9 @@ python3 -m runner compare models/k-exaone-2.0-nvfp4/bench-results-spec-off \
                           --label-a "spec off" --label-b "spec on"
 ```
 
-## 기동 중 겪은 문제: vLLM의 `lm_head` 버그
+## 서버 기동 문제: vLLM의 `lm_head` 버그
 
-**이 변형은 패치 없이는 뜨지 않습니다.**
+**이 변형은 patch를 적용하지 않으면 서버 기동에 실패합니다.**
 
 ```
 RuntimeError: The size of tensor a (3072) must match the size of tensor b (6144)

@@ -3,8 +3,8 @@
 9개 체크포인트 전부 기동, 검증, 벤치마크를 마쳤습니다. 성능 수치와 핵심 발견은
 [README](README.md)에 있고 `python3 -m runner overview`로 재생성합니다.
 
-이 문서는 그 뒤에 남는 것을 모았습니다. 모델별 검증 범위, 부딪힌 문제의 색인,
-`runner` 패키지 구조, 아직 안 해본 것입니다.
+이 문서는 모델별 검증 범위, 실행 중 확인한 문제, `runner` 패키지 구조와 추가 검토 항목을
+정리합니다.
 
 ## 모델별 상태
 
@@ -30,7 +30,7 @@ A.X-K2는 upstream vLLM에 없는 모델이라 SKT 포크의 지원분을 0.26.0
 비교 가능합니다. Docker 경로는 이미지에 이식을 적용할 수 없어 uv만 지원합니다.
 상세: [troubleshooting/axk2-vllm-backport.md](troubleshooting/axk2-vllm-backport.md).
 
-## 해결한 문제 17가지
+## 확인한 문제와 해결 방법 17가지
 
 상세: [troubleshooting/uv-native-setup-b200.md](troubleshooting/uv-native-setup-b200.md)
 
@@ -45,7 +45,7 @@ A.X-K2는 upstream vLLM에 없는 모델이라 SKT 포크의 지원분을 0.26.0
 9. `nvidia-cutlass-dsl` 4.6.0의 FA4 SM100 버그로 MiMo가 기동하지 않음, 4.7.0으로 override (vllm#51286)
 10. Inkling uv 환경에 `scipy` 필요 (vision tower가 요구. DLC에는 있고 nightly에는 없음)
 11. Docker에서 DeepGEMM 빌드 시 수학 라이브러리 헤더 48개 부재와 `VLLM_DOCKER_BUILD_CONTEXT=1`
-12. `uv sync`가 소스 빌드한 `deep_gemm`을 조용히 제거, preflight로 감지
+12. `uv sync`가 소스 빌드한 `deep_gemm`을 오류 없이 제거, preflight로 감지
 
 ### K-EXAONE 고유 문제 4가지
 
@@ -56,7 +56,10 @@ A.X-K2는 upstream vLLM에 없는 모델이라 SKT 포크의 지원분을 0.26.0
 
 ### A.X K2 고유 문제 1가지
 
-17. **upstream vLLM에 `AXK2ForCausalLM`이 없음.** `AXK1`은 `indexer=None`으로 고정되어 Sparse Gated Attention을 표현하지 못하므로, SKT 포크의 지원분을 0.26.0에 이식 (`scripts/patch-axk2-support.sh`, preflight가 누락을 검사). `model_type` 대소문자가 버전마다 달라(`AXK1` vs `axk1`) MLA 등록이 조용히 누락되는 함정이 있었습니다
+17. **upstream vLLM에 `AXK2ForCausalLM`이 없음.** `AXK1`은 `indexer=None`으로 고정되어
+    Sparse Gated Attention을 표현하지 못하므로 SKT 포크의 지원분을 0.26.0에 이식
+    (`scripts/patch-axk2-support.sh`, preflight가 누락 검사). vLLM 버전에 따라 `model_type`
+    표기가 달라(`AXK1`, `axk1`) MLA 등록이 누락될 수 있었습니다.
 
 ## 벤치마크 신뢰성 문제 10가지
 
@@ -66,7 +69,7 @@ A.X-K2는 upstream vLLM에 없는 모델이라 SKT 포크의 지원분을 0.26.0
 
 ## 운용 자동화
 
-CLI 사용법은 [README](README.md#getting-started)에 있습니다. 모듈 구성은 다음과 같습니다.
+CLI 사용법은 [README](README.md#시작하기)에 있습니다. 모듈 구성은 다음과 같습니다.
 
 | 모듈 | 역할 |
 |---|---|
@@ -83,7 +86,7 @@ CLI 사용법은 [README](README.md#getting-started)에 있습니다. 모듈 구
 spec 스위치 규약이 모델마다 갈려서(`SPEC_DECODING` 기본 0, 같은 변수 기본 1,
 `NO_SPEC_DECODING`, 스위치 없음) 레지스트리가 이를 관리합니다.
 
-## 남은 확장 여지
+## 추가 검토 항목
 
 - 1M 컨텍스트: 대부분 131072로 측정했습니다.
 - DP + EP (`--data-parallel-size 8`): V4-Pro와 Nemotron 레시피가 권장하지만 B200 메모리 여유 확인 필요

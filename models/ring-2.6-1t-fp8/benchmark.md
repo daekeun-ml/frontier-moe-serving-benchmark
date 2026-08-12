@@ -1,10 +1,10 @@
 # Ring-2.6-1T-FP8 서빙 벤치마크
 
 > **요약**: 1T / 50B active thinking 전용 모델이고, throughput은 이 저장소에서 가장
-> 낮지만(S3 c=32에서 649.94 tok/s) latency predictability는 가장 좋습니다. 레시피에
+> 낮지만(S3 c=32에서 649.94 tok/s) TTFT 변동은 가장 작습니다. 레시피에
 > `spec_decoding` 항목이 없어 MTP를 켤 대상이 없으므로 단일 구성으로만 측정했습니다.
-> 주의할 점은 파서가 없다는 것이고, `<think>` 태그가 `content`에 그대로 들어오며
-> tool calling도 쓸 수 없습니다.
+> 주의할 점은 parser가 없다는 것입니다. `<think>` 태그가 `content`에 그대로 들어오고
+> tool calling도 지원되지 않습니다.
 
 B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `max-model-len 131072`, `max-num-seqs 32`
 구성에서 실측했습니다. 서빙 구성과 플래그 근거는 [uv/serve.sh](uv/serve.sh)에
@@ -34,7 +34,7 @@ MTP 항목이 레시피에 없어 단일 구성만 측정했습니다. vLLM 0.26
 
 ## 분석
 
-### latency predictability가 이 저장소에서 가장 좋습니다
+### TTFT 변동이 이 저장소에서 가장 작습니다
 
 TTFT p95/p50 비율입니다.
 
@@ -47,8 +47,8 @@ TTFT p95/p50 비율입니다.
 | S5 | **1.0배** | 1.1배 | 1.1배 | 1.2배 |
 
 S3(c=32)에서 p50 1821 대 p95 1861ms로 차이가 2%뿐입니다. **긴 입력 시나리오인 S4에서도
-2.0배에 머무는 모델은 Ring뿐입니다**(GLM 5.9배, MiMo 8.4배). throughput은 낮지만 SLA를
-좁게 잡을 수 있습니다.
+2.0배에 머무는 모델은 Ring뿐입니다**(GLM 5.9배, MiMo 8.4배). throughput은 낮지만
+tail latency 범위를 예측하기는 쉽습니다.
 
 S4에서 TPOT p50(26.44)이 ITL p50(18.71)보다 큰 것은 이 구간에만 나타납니다.
 prefill이 decode 스텝에 끼어들어 첫 토큰 이후 간격을 늘렸다는 뜻입니다.
@@ -99,8 +99,8 @@ Ring은 linear attention 레이어를 섞어 GLM-5.2의 2.3배를 확보합니�
 
 ### thinking 전용이고 파서가 없습니다
 
-Ring-2.6-1T는 추론을 켜고 끄는 스위치가 없습니다. `<think>...</think>`를 낸 뒤
-답을 쓰고, 깊이만 `reasoning_effort`(low/medium/high, 기본 high)로 조절합니다.
+Ring-2.6-1T는 추론을 켜고 끄는 switch가 없습니다. `<think>...</think>`를 출력한 뒤
+최종 답변을 생성하며, 추론 깊이는 `reasoning_effort`(low/medium/high, 기본 high)로 조절합니다.
 
 레시피의 `features`가 비어 있어 `--reasoning-parser`를 붙이지 않는 것이 기본 구성이고,
 그 결과 **`<think>` 태그가 `content`에 그대로 들어옵니다.** 실측 응답:
@@ -112,7 +112,7 @@ Ring-2.6-1T는 추론을 켜고 끄는 스위치가 없습니다. `<think>...</t
 클라이언트에서 분리해야 합니다([client_example.py](client_example.py)의
 `split_thinking()` 참고).
 
-### tool calling을 쓸 수 없습니다
+### tool calling을 지원하지 않습니다
 
 파서 없이 `tools`를 보내면 vLLM이 거부합니다(실측).
 
@@ -155,7 +155,7 @@ python3 -m runner bench ring-2.6-1t-fp8 --spec off
    못했습니다. 레이어별 프로파일링이 필요합니다.
 3. **Docker 경로 성능**: 기동과 정답 검증만 했고 벤치마크는 uv에서만 돌렸습니다.
 4. **`reasoning_effort` 별 비용**: low/medium/high가 토큰 사용량과 지연에 주는 차이를
-   측정하지 않았습니다. thinking 전용 모델이라 이것이 실질적인 성능 손잡이입니다.
+   측정하지 않았습니다. thinking 전용 모델에서는 이 설정이 주요 성능 조절 변수입니다.
 5. **prefix caching 켠 throughput과 request-rate를 퍼뜨린 측정**: 다른 모델과 같은 한계입니다.
 6. **`--max-num-seqs` 튜닝**: 32 고정입니다.
 

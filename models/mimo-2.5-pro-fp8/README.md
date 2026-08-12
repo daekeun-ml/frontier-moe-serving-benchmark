@@ -1,10 +1,11 @@
 # MiMo-V2.5-Pro-FP8
 
-1.02T total / 42B active MoE, hybrid attention(full + SWA 128을 6:1), FP8 e4m3 block [128,128].
+총 1.02T, active 42B 규모의 MoE 모델입니다. Full attention과 SWA 128을 6:1로
+구성한 hybrid attention과 FP8 e4m3 block [128,128] 체크포인트를 사용합니다.
 
-[HuggingFace](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
 
-## 띄우기
+## 서버 실행
 
 ```bash
 cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
@@ -20,18 +21,20 @@ python3 -m runner bench mimo-2.5-pro-fp8 --spec off  # 5개 시나리오 측정
 
 ## 추측 디코딩 (MTP)
 
-MTP 기본 꺼짐 (draft 1)입니다. 반대로 하려면 `SPEC_DECODING=1`을 주세요.
+기본값은 MTP 비활성화(draft 1)입니다. 활성화하려면 `SPEC_DECODING=1`을 지정하세요.
 
 ```bash
 SPEC_DECODING=1 bash uv/serve.sh                    # 켜기
 python3 -m runner bench mimo-2.5-pro-fp8 --spec on  # 측정
 ```
 
-## 주의할 점
+## 확인할 사항
 
 - `MAX_MODEL_LEN` 기본값이 `auto`(1M)입니다. hybrid attention 덕분에 1M에서도 KV 예산이 넉넉합니다.
 - `GPU_UTIL` 기본값이 0.95로 다른 모델(0.9)보다 높습니다.
-- `nvidia-cutlass-dsl` 4.6.0에서는 기동조차 되지 않습니다. pyproject의 4.7.0 override가 필수입니다 ([근거](../../troubleshooting/uv-native-setup-b200.md#9-nvidia-cutlass-dsl-버전을-올려야-합니다-460-회귀)).
+- `nvidia-cutlass-dsl` 4.6.0에서는 서버 기동이 실패합니다. `pyproject.toml`에서
+  4.7.0으로 override해야 합니다
+  ([근거](../../troubleshooting/uv-native-setup-b200.md#9-nvidia-cutlass-dsl-버전을-올려야-합니다-460-회귀)).
 
 ## 구성
 

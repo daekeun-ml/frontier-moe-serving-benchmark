@@ -1,8 +1,7 @@
 # 벤치마크 수치를 신뢰할 수 있게 만들기
 
-여러 모델 × (spec on/off) × (uv/Docker)를 자동으로 돌리다 보면, 오류 없이 잘못된
-숫자가 나오는 상황이 생깁니다. 오류가 나서 멈추는 것보다 이게 더 위험합니다.
-실제로 겪은 사례 10건과 그것을 막기 위해 넣은 검사를 정리했습니다.
+여러 모델과 spec on/off, uv/Docker 조합을 자동 측정하면 실행은 성공했지만 결과가 잘못된
+경우가 생길 수 있습니다. 실제로 확인한 사례 10건과 이를 방지하는 검사를 정리했습니다.
 
 ## 체크리스트
 
@@ -21,7 +20,7 @@
 
 ## 사례 1: 기동 실패 후 이전 서버에 붙어 측정 (포트 8000 잔존)
 
-가장 심각했던 문제입니다.
+다른 서버의 결과를 현재 실행 결과로 저장할 수 있는 문제입니다.
 
 Inkling MTP를 draft 8로 띄우려 했는데 vLLM이 거부했습니다.
 
@@ -29,7 +28,7 @@ Inkling MTP를 draft 8로 띄우려 했는데 vLLM이 거부했습니다.
 pydantic ValidationError: Inkling MTP currently supports exactly one speculative token
 ```
 
-그런데 검증이 PASS했고 벤치마크도 5개 시나리오를 완주했습니다. 포트 8000에
+그런데 검증이 PASS했고 5개 benchmark 시나리오도 모두 실행됐습니다. 포트 8000에
 이전 spec-off 서버가 남아 있어서, `curl /v1/models`가 200을 반환했기 때문입니다.
 
 결과적으로 `bench-results-spec`(MTP on) 디렉터리에 MTP off 서버의 수치가
@@ -43,7 +42,7 @@ pydantic ValidationError: Inkling MTP currently supports exactly one speculative
    s5-codegen.json 00:07  out  472.87   ← 이전 실행의 잔여물
 ```
 
-### 막는 방법 3가지
+### 방지 방법 3가지
 
 **(1) 기동 전에 포트가 비어 있는지 확인합니다** (`runner/server.py`)
 
@@ -92,9 +91,9 @@ if stale:
 
 ## 사례 3: GPU 메모리가 비기 전에 다음 서버를 띄움
 
-`sleep 8` 같은 고정 대기로는 부족합니다. 1 TiB급 모델은 프로세스가 죽은 뒤에도
+`sleep 8` 같은 고정 대기로는 부족합니다. 1 TiB급 모델은 process가 종료된 뒤에도
 GPU 메모리 반환에 시간이 걸리고, 그 사이에 새 서버를 띄우면 EngineCore가
-`startup_handshake` 단계에서 5분 타임아웃으로 죽습니다(Nemotron에서 겪었습니다).
+`startup_handshake` 단계에서 5분 timeout으로 종료됩니다(Nemotron에서 확인했습니다).
 
 ```
 RuntimeError: Did not receive response from front-end process within 5 minutes
@@ -110,7 +109,7 @@ while time.monotonic() < deadline:
     time.sleep(5)
 ```
 
-## 사례 4: 프로세스 개수 오카운트 (검사 프로세스 자신을 셈)
+## 사례 4: 프로세스 수를 잘못 집계함 (검사 프로세스 포함)
 
 명령줄을 매칭하는 방식은 모두 검사 프로세스 자신을 셉니다. 서버가 하나도
 없을 때 실측한 값입니다.
@@ -124,7 +123,7 @@ while time.monotonic() < deadline:
 vLLM 워커는 프로세스 이름을 `VLLM::Worker_TP0` 형태로 바꿔 달기 때문에
 `comm`(실행 파일 이름) 기준이 통합니다.
 
-## 사례 5: 기동 초기를 죽음으로 오판 (워커 fork 지연)
+## 사례 5: 기동 초기 상태를 종료로 오판 (worker fork 지연)
 
 `vllm serve`가 API 서버를 띄우고 워커를 fork하기까지 시간이 걸립니다. 그 구간에는
 `pgrep`도 안 잡히고 로그도 잠시 정체될 수 있어 "프로세스가 사라졌다"로 오판합니다
@@ -132,14 +131,14 @@ vLLM 워커는 프로세스 이름을 `VLLM::Worker_TP0` 형태로 바꿔 달기
 
 두 가지를 넣었습니다.
 
-- **유예 구간**: 첫 `GRACE_SECONDS`(기본 180초)에는 죽음 판정을 하지 않습니다.
+- **유예 구간**: 첫 `GRACE_SECONDS`(기본 180초)에는 종료 여부를 판정하지 않습니다.
 - **로그 성장 검사**: 로그 파일이 자라고 있으면 살아있는 것으로 봅니다. 진행 중인
   서버는 로딩 진행률을 계속 출력하므로 프로세스 유무보다 신뢰할 수 있습니다.
 
 ## 사례 6: `set -e` 환경에서 진단 메시지가 소실
 
 오케스트레이션을 `runner` 패키지로 옮긴 이유 중 하나입니다. 셸 스크립트 시절
-`set -euo pipefail` 하에서 이런 코드가 메시지를 출력하기 전에 스크립트를 죽였습니다.
+`set -euo pipefail` 환경에서는 아래 코드가 메시지를 출력하기 전에 script를 종료했습니다.
 
 ```bash
 # ls가 파일을 못 찾으면 종료 코드 2 → pipefail로 스크립트 종료
@@ -170,7 +169,7 @@ def _get_json(url: str, timeout: int = 5) -> dict | None:
 Ring을 139/175 샤드에서 완료로 판정하고 기동을 시도했습니다.
 
 `hf download`는 파일 순서를 보장하지 않으므로 index가 늦게 올 수 있습니다.
-index가 없으면 미완으로 보고, 진짜 단일 샤드 모델만 예외로 통과시킵니다.
+index가 없으면 미완료로 보고, 실제 single-shard 모델만 예외로 통과시킵니다.
 
 ```python
 if not os.path.exists(idx):
@@ -179,7 +178,7 @@ if not os.path.exists(idx):
     sys.exit(0 if single else 1)
 ```
 
-## 사례 8: venv 생성 후 폴더 rename으로 조용히 깨짐
+## 사례 8: venv 생성 후 폴더 이름 변경으로 경로가 깨짐
 
 모델 폴더에 정밀도를 붙이려고 `models/glm-5.2` → `models/glm-5.2-fp8`으로 rename한
 직후 기동이 실패했습니다.
@@ -188,7 +187,7 @@ if not os.path.exists(idx):
 serve.sh: line 69: exec: vllm: not found
 ```
 
-venv는 절대 경로를 내부에 하드코딩합니다. `bin/activate`, 모든 console script의
+venv는 절대 경로를 내부에 저장합니다. `bin/activate`, 모든 console script의
 shebang, `pyvenv.cfg`가 생성 당시 경로를 담고 있어서 폴더를 옮기면 전부 어긋납니다.
 
 ```
@@ -196,15 +195,15 @@ $ head -1 .venv/bin/vllm
 #!/home/ubuntu/.../models/glm-5.2/uv/.venv/bin/python   ← 구 경로
 ```
 
-preflight를 통과하는 것이 이 문제를 위험하게 만듭니다. preflight는 python을
+preflight가 이 문제를 탐지하지 못했습니다. preflight는 python을
 절대 경로로 직접 호출하므로 shebang을 타지 않고, `deep_gemm`과 FlashInfer 검사가
 모두 정상 통과합니다. 그런데 `serve.sh`의 `source .venv/bin/activate`는 PATH를
-구 경로로 설정하므로 `vllm`을 찾지 못합니다. rename한 5개 모델의 venv가 전부 이
-상태였고, 재측정 첫 시도에서 GLM이 조용히 건너뛰어졌습니다.
+이전 경로로 설정하므로 `vllm`을 찾지 못합니다. 이름을 바꾼 5개 모델의 venv가 모두 이
+상태였고, 재측정 첫 시도에서 GLM 실행이 누락됐습니다.
 
 ### 복구
 
-경로 문자열을 바꿔 넣으면 됩니다(재설치보다 훨씬 빠릅니다).
+venv 내부의 이전 경로를 현재 경로로 교체하면 재설치 없이 복구할 수 있습니다.
 
 ```python
 for f in list(venv.glob('bin/*')) + [venv / 'pyvenv.cfg']:
@@ -290,7 +289,7 @@ median TPOT는 TTFT tail에 영향받지 않으므로 독립적인 교차 검증
 | K-EXAONE FP8 | s2-chat | 328.9 | 20042.3 | 61배 |
 | MiMo | s5-codegen | 245.4 | 9515.5 | 39배 |
 
-### 확정된 것: 토큰 생성 속도는 흔들리지 않습니다
+### 확인된 내용: 토큰 생성 속도는 일정합니다
 
 K-EXAONE FP8 s5를 같은 설정으로 6회 측정한 결과입니다.
 
@@ -305,7 +304,7 @@ median TPOT는 0.2%, median ITL은 0.0% 차이입니다. 모델과 커널은 같
 577.60~579.72로 변동 0.4%입니다.
 
 TPOT, ITL, E2EL 중위값은 이런 실행에서도 유효합니다. throughput과 mean/p95/p99
-TTFT만 버려야 합니다.
+TTFT는 결과에서 제외해야 합니다.
 
 ### 배제한 가설 3개
 

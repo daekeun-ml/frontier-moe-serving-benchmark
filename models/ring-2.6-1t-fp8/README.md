@@ -1,10 +1,11 @@
 # Ring-2.6-1T-FP8
 
-1T total / 50B active MoE, hybrid linear + MLA, FP8 dynamic per-token (compressed-tensors). thinking 전용입니다.
+총 1T, active 50B 규모의 thinking 전용 MoE 모델입니다. Hybrid linear attention과
+MLA를 사용하며, FP8 dynamic per-token(compressed-tensors) 체크포인트로 배포합니다.
 
-[HuggingFace](https://huggingface.co/inclusionAI/Ring-2.6-1T) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/inclusionAI/Ring-2.6-1T) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
 
-## 띄우기
+## 서버 실행
 
 ```bash
 cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
@@ -20,12 +21,13 @@ python3 -m runner bench ring-2.6-1t-fp8 --spec off  # 5개 시나리오 측정
 
 ## 추측 디코딩 (MTP)
 
-이 모델은 MTP 경로가 없어 단일 구성으로만 측정했습니다. `--spec on`을 쓸 수 없습니다.
+이 모델은 MTP 경로가 없어 단일 구성으로만 측정했습니다. `--spec on`은 지원하지 않습니다.
 
-## 주의할 점
+## 확인할 사항
 
-- **파서가 없습니다.** `<think>` 태그가 `content`에 그대로 들어오고 tool calling도 쓸 수 없습니다. 클라이언트에서 직접 분리해야 합니다.
-- throughput은 이 저장소에서 가장 낮지만 latency predictability는 가장 좋습니다.
+- **전용 parser가 없습니다.** `<think>` 태그가 `content`에 포함되며 tool calling도
+  지원하지 않습니다. 클라이언트에서 reasoning 영역을 직접 분리해야 합니다.
+- throughput은 이 저장소에서 가장 낮지만 TTFT 변동은 가장 작습니다.
 
 ## 구성
 

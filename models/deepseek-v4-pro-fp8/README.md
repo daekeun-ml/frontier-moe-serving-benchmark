@@ -1,10 +1,11 @@
 # DeepSeek-V4-Pro-FP8
 
-1.6T total / 49B active MoE, CSA + HCA 압축 attention, FP8 e4m3 block [128,128].
+총 1.6T, active 49B 규모의 MoE 모델입니다. CSA와 HCA로 attention을 압축하며,
+FP8 e4m3 block [128,128] 체크포인트를 사용합니다.
 
-[HuggingFace](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
 
-## 띄우기
+## 서버 실행
 
 ```bash
 cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
@@ -20,17 +21,17 @@ python3 -m runner bench deepseek-v4-pro-fp8 --spec off  # 5개 시나리오 측�
 
 ## 추측 디코딩 (MTP)
 
-MTP 기본 꺼짐 (draft 2)입니다. 반대로 하려면 `SPEC_DECODING=1`을 주세요.
+기본값은 MTP 비활성화(draft 2)입니다. 활성화하려면 `SPEC_DECODING=1`을 지정하세요.
 
 ```bash
 SPEC_DECODING=1 bash uv/serve.sh                       # 켜기
 python3 -m runner bench deepseek-v4-pro-fp8 --spec on  # 측정
 ```
 
-## 주의할 점
+## 확인할 사항
 
 - 이 저장소에서 유일하게 EP(expert parallel)를 함께 씁니다(`--enable-expert-parallel`).
-- MoE 백엔드가 `deep_gemm_mega_moe`입니다. Blackwell에서 레시피가 지정한 값이라 선택이 아닙니다.
+- MoE backend는 vLLM Blackwell recipe가 지정한 `deep_gemm_mega_moe`를 사용합니다.
 - 토큰당 KV는 가장 가볍지만 weights가 커서 총 KV 예산은 작은 편입니다.
 
 ## 구성

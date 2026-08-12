@@ -1,7 +1,7 @@
-# uv 네이티브 환경에서 겪은 12가지 문제 (8×B200)
+# uv native 환경 문제 12가지 (8×B200)
 
 도커 이미지는 시스템 CUDA 툴킷과 빌드 도구를 이미 포함하고 있어 드러나지 않던 문제들이,
-uv로 호스트에 직접 설치하면 그대로 드러납니다. 실제로 부딪힌 순서대로 정리했습니다.
+uv로 host에 직접 설치할 때 나타날 수 있습니다. 실제 확인한 순서대로 정리했습니다.
 
 12개 모두 [models/glm-5.2-fp8/uv/setup.sh](../models/glm-5.2-fp8/uv/setup.sh)와
 [pyproject.toml](../models/glm-5.2-fp8/uv/pyproject.toml)에 반영되어 있어, 새로 설치하면
@@ -9,9 +9,9 @@ uv로 호스트에 직접 설치하면 그대로 드러납니다. 실제로 부�
 
 ## 증상별 색인
 
-에러 메시지로 검색해서 해당 항목으로 바로 이동하세요.
+error message로 검색해 해당 항목으로 바로 이동하세요.
 
-| 증상 (에러 메시지 일부) | 원인 | 해결 | 항목 |
+| 증상 (error message 일부) | 원인 | 해결 | 항목 |
 |---|---|---|---|
 | `cannot find -lcudart` | pip CUDA 패키지에 `libcudart.so`와 `lib64`가 없음 | 심볼릭 링크 2개 생성 | [1](#1-cannot-find--lcudart) |
 | `cannot find -lnvrtc` | 같은 원인, DeepGEMM 소스 빌드가 nvrtc까지 링크 | `libnvrtc.so` 링크 생성 | [2](#2-cannot-find--lnvrtc) |
@@ -71,7 +71,7 @@ sudo apt-get install -y python3.12-dev
 
 ## 4. `NVCC compilation failed`: nvcc와 CUDA runtime 헤더 버전 불일치
 
-가장 찾기 어려웠던 문제이고, 기동 중에 워커가 죽습니다.
+서버 기동 중 worker가 종료되며, 상위 stack trace만으로는 원인을 확인하기 어렵습니다.
 
 ### 증상
 
@@ -109,7 +109,7 @@ cccl의 `cuda_toolkit.h`가 두 버전이 **정확히 같기를** 요구합니�
 
 `CUDART_VERSION`이 13000(13.0)인데 nvcc는 13.3이라 즉시 실패합니다.
 
-### 왜 사전 검증에서 놓쳤나
+### 사전 검증에서 탐지하지 못한 이유
 
 setup 단계에서 nvcc 컴파일을 검증했는데도 통과했습니다. 검증 코드가 이랬기 때문입니다.
 
@@ -154,7 +154,7 @@ when some processes are hanging or doing some time-consuming work (e.g. compilat
 
 ### 진단 방법
 
-멈춘 것과 컴파일 중인 것을 구분해야 합니다. 프로세스 상태를 직접 봅니다.
+작업 중단과 compile 진행 상태를 구분하려면 process 상태를 확인합니다.
 
 ```bash
 ps -eo comm,etimes,pcpu | awk '$1=="ptxas"||$1=="cicc"'
@@ -200,8 +200,9 @@ flashinfer-jit-cache = { index = "flashinfer" }
 
 ### 버전이 반드시 일치해야 합니다
 
-`flashinfer-python`과 `flashinfer-jit-cache`의 버전이 어긋나면 커널을 찾지 못해
-**조용히 JIT 경로로 돌아갑니다**(오류 없이 다시 수십 분). setup.sh가 이를 검사합니다.
+`flashinfer-python`과 `flashinfer-jit-cache`의 버전이 다르면 kernel을 찾지 못하고
+**오류 없이 JIT 경로로 fallback합니다**. 이 경우 기동에 다시 수십 분이 걸릴 수 있습니다.
+setup.sh가 두 package의 버전을 검사합니다.
 
 ```bash
 fi_py=$(... version("flashinfer-python"))
@@ -212,7 +213,7 @@ fi_jit=$(... version("flashinfer-jit-cache").split("+")[0])
 참고로 `flashinfer-cubin`은 PyPI에 0.6.13까지만 있어서 0.6.14와 맞지 않습니다
 (AWS DLC 이미지는 두 패키지를 모두 0.6.14로 넣습니다).
 
-### 이 인덱스 URL을 어떻게 찾았나
+### Index URL 확인 근거
 
 AWS DLC 이미지의 빌드 히스토리에서 확인했습니다. pull 없이 조회할 수 있습니다.
 
@@ -261,7 +262,7 @@ ModuleNotFoundError: No module named 'torch'
 vLLM의 `tools/install_deepgemm.sh`는 `python3 setup.py bdist_wheel`을 호출합니다.
 venv를 activate하지 않으면 시스템 python3이 잡혀서 venv에 설치된 torch를 못 봅니다
 (DeepGEMM의 `setup.py`가 torch를 import 합니다). 수동으로 activate한 뒤에는 성공하므로,
-대화형으로 한 번 해보고 스크립트에 옮기면 놓치기 쉬운 함정입니다.
+수동 실행에서는 venv가 이미 활성화돼 있어 setup script에서 누락하기 쉬운 조건입니다.
 
 ```bash
 source "$VENV/bin/activate"
@@ -287,11 +288,12 @@ uv sync --group build --python 3.12   # uv venv 호출 없음
 
 ## 9. `nvidia-cutlass-dsl` 버전을 올려야 합니다 (4.6.0 회귀)
 
-vLLM 0.26.0이 pin하는 4.6.0에는 FA4 SM100 커널 버그가 있어 MiMo가 기동하지 않습니다.
+vLLM 0.26.0이 pin하는 4.6.0에는 FA4 SM100 kernel 버그가 있어 MiMo 서버 기동이 실패합니다.
 
-### 4.6.0 에서 MiMo가 기동하지 않습니다
+### 4.6.0에서 MiMo 서버 기동이 실패합니다
 
-가중치 로딩과 torch.compile을 지나 CuTeDSL warmup에서 워커 8개가 모두 죽습니다.
+가중치 로딩과 torch.compile을 마친 뒤 CuTeDSL warmup에서 worker process 8개가
+모두 종료됩니다.
 
 ```
 RuntimeError: Worker failed with error '
@@ -316,12 +318,12 @@ override-dependencies = [
 ]
 ```
 
-8개 모델 전부 4.7.0에서 기동과 정답 검증을 통과했습니다. MiMo, Ring, Nemotron,
-Inkling은 4.7.0으로 벤치마크까지 완주했습니다.
+8개 모델 모두 4.7.0에서 기동과 정답 검증을 통과했습니다. MiMo, Ring, Nemotron,
+Inkling은 4.7.0에서 benchmark도 완료했습니다.
 
 ### 참고: `cutlass.CUDA_VERSION` 오보고 가능성
 
-4.7.0으로 올리는 과정에서 Inkling이 이 오류로 죽은 적이 있습니다.
+4.7.0으로 올리는 과정에서 Inkling server가 아래 오류로 종료된 사례가 있습니다.
 
 ```
 TypeError: fmax() takes 2 positional arguments but 3 positional arguments
@@ -338,10 +340,11 @@ if CUDA_VERSION.major == 12 and CUDA_VERSION.minor == 9:
     return Float32(nvvm.fmax(T.f32(), ...))
 ```
 
-CUDA 13 환경에서 12.9로 보고되면 구 API 분기를 타고 신 API에 3-인자를 넘겨 깨집니다.
+CUDA 13 환경에서 12.9로 보고되면 구 API 분기를 타고 신 API에 인자 3개를 전달해
+오류가 발생합니다.
 
 **다만 현재 환경에서는 재현되지 않습니다.** Inkling을 4.7.0으로 기동한 최근 로그에
-이 오류가 0건이고 벤치마크도 완주했습니다. 당시와 지금 사이에 다른 패키지 버전이
+이 오류가 발생하지 않았고 benchmark도 완료됐습니다. 당시와 지금 사이에 다른 package version이
 바뀌었을 가능성이 있는데, 그 시점 로그가 남아 있지 않아 원인을 특정하지 못했습니다.
 
 버전을 확인하는 방법입니다.
@@ -377,10 +380,10 @@ Inkling은 네이티브 멀티모달이라 텍스트만 서빙해도 vision towe
 
 `deep_gemm`은 PyPI에 wheel이 없어 소스 빌드로 설치하므로 `pyproject.toml`에
 선언할 수 없습니다. 그래서 나중에 `uv sync`를 다시 돌리면(예: 의존성 하나 추가)
-uv가 "선언되지 않은 패키지"로 보고 조용히 제거합니다.
+uv가 "선언되지 않은 package"로 판단해 오류 없이 제거합니다.
 
-그 상태로 기동하면 오류 없이 뜨지만 FP8 경로가 느린 커널로 폴백해서, 벤치마크
-숫자만 나빠집니다. 오류가 나지 않는다는 점이 가장 위험합니다.
+그 상태에서도 서버는 기동하지만 FP8 경로가 느린 kernel로 fallback해 benchmark
+성능만 낮아집니다. 명시적인 오류가 없어 preflight 검사가 필요합니다.
 
 `scripts/preflight.sh`가 기동 전에 잡습니다.
 

@@ -4,7 +4,7 @@
 > `max-model-len` 1M에서도 KV 캐시 7,030,052 토큰을 확보하는 긴 컨텍스트 중심 모델입니다.
 > MTP는 draft 1개라 이득도 손실도 작습니다. 단일 요청 +19.7%, concurrency 32에서
 > -37.0%로 세 모델 중 손실이 가장 작지만 다중 사용자 서빙에서는 여전히 끄는 편이
-> 유리합니다. uv 경로에서는 `nvidia-cutlass-dsl` 4.6.0 버그로 기동조차 되지 않으므로
+> 유리합니다. uv 경로에서는 `nvidia-cutlass-dsl` 4.6.0 버그로 서버 기동이 실패하므로
 > 버전 override가 필요합니다.
 
 B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `gpu-memory-utilization 0.95`,
@@ -76,7 +76,7 @@ TPOT는 낮을수록 좋으므로 `+`가 빨라진 것입니다.
 
 **MiMo는 세 모델 중 손실이 가장 작습니다**(S3 -37.0% 대 GLM -76.4%, V4-Pro -54.0%).
 draft가 1개라 배치에 얹는 추가 연산이 가장 적기 때문입니다. 즉 draft 수는
-단일 요청 이득과 concurrency 손실을 동시에 키우는 손잡이입니다.
+단일 요청의 성능 향상과 concurrency 환경의 성능 저하에 모두 영향을 주는 변수입니다.
 
 ### acceptance rate가 높다고 이득이 큰 것은 아닙니다
 
@@ -98,7 +98,7 @@ S1에서 TPOT 5.57ms 대 ITL 9.30ms로 1.67배입니다. MTP off에서는 둘 �
 한 스텝에서 여러 토큰이 나오므로 ITL은 스텝 간격, TPOT는 토큰당 시간이 됩니다.
 **체감 속도는 TPOT로 봐야 합니다.**
 
-### 긴 입력에서만 TTFT 꼬리가 벌어집니다 (MTP off 기준)
+### MTP off에서는 긴 입력의 TTFT tail latency가 증가합니다
 
 TTFT p95/p50 비율입니다.
 
@@ -110,10 +110,10 @@ TTFT p95/p50 비율입니다.
 | **S4** | **4,000** | **8.4배** | 3.0배 |
 | S5 | 300 | 1.1배 | 2.0배 |
 
-MTP off는 S4만 벌어집니다. chunked prefill이 여러 요청을 같은 스텝에 묶어 처리해
-그 요청들이 동일한 시각에 첫 토큰을 받기 때문이고, 이상 현상이 아닙니다.
+MTP off에서는 S4의 비율만 높아집니다. chunked prefill이 여러 요청을 같은 스텝에 묶어
+처리해 해당 요청들이 같은 시각에 첫 토큰을 받기 때문입니다.
 
-MTP on에서는 S2와 S3도 벌어집니다. 다만 최대 지연이 duration의 9~15%에 불과하고
+MTP on에서는 S2와 S3의 비율도 높아집니다. 다만 최대 지연이 duration의 9~15%이고
 TPOT가 throughput 변화와 같은 방향을 가리키므로, throughput 수치 자체는 유효합니다.
 
 ## 테스트 시나리오
@@ -131,10 +131,10 @@ TPOT가 throughput 변화와 같은 방향을 가리키므로, throughput 수치
 도구: `vllm bench serve` (`--dataset-name random`, `--backend openai-chat`,
 `--ignore-eos`, `--seed 42`). 실행은 `python3 -m runner bench`입니다.
 
-## 기동 중 겪은 문제: cutlass-dsl 4.6.0 버그
+## 서버 기동 문제: cutlass-dsl 4.6.0 버그
 
-uv 경로에서 MiMo가 **기동조차 되지 않았습니다.** 가중치 로딩과 torch.compile까지 지나고
-CuTeDSL warmup에서 워커 8개가 모두 죽었습니다.
+uv 경로에서 MiMo 서버 기동이 실패했습니다. 가중치 로딩과 torch.compile을 마친 뒤
+CuTeDSL warmup에서 worker process 8개가 모두 종료됐습니다.
 
 ```
 RuntimeError: Worker failed with error '

@@ -1,10 +1,11 @@
 # GLM-5.2-FP8
 
-743B total / 39B active MoE, MLA 78 layer, FP8 e4m3 block [128,128].
+총 743B, active 39B 규모의 MoE 모델입니다. 78개 MLA layer와 FP8 e4m3 block
+[128,128] 체크포인트로 구성됩니다.
 
-[HuggingFace](https://huggingface.co/zai-org/GLM-5.2-FP8) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/zai-org/GLM-5.2-FP8) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
 
-## 띄우기
+## 서버 실행
 
 ```bash
 cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
@@ -20,16 +21,17 @@ python3 -m runner bench glm-5.2-fp8 --spec off  # 5개 시나리오 측정
 
 ## 추측 디코딩 (MTP)
 
-MTP 기본 켜짐입니다. 반대로 하려면 `NO_SPEC_DECODING=1`을 주세요.
+기본값은 MTP 활성화입니다. 비활성화하려면 `NO_SPEC_DECODING=1`을 지정하세요.
 
 ```bash
 NO_SPEC_DECODING=1 bash uv/serve.sh             # 끄기
 python3 -m runner bench glm-5.2-fp8 --spec off  # 측정
 ```
 
-## 주의할 점
+## 확인할 사항
 
-- MTP를 켜면 단일 요청은 크게 빨라지지만 concurrency 32에서 뒤집힙니다. 워크로드에 맞춰 고르세요.
+- MTP를 켜면 단일 요청은 크게 빨라지지만 concurrency 32에서는 throughput이 낮아집니다.
+  실제 workload에서 두 구성을 비교하세요.
 - MTP on에서 TPOT와 ITL이 크게 갈라집니다. 체감 속도는 TPOT로 읽어야 합니다.
 
 ## 구성

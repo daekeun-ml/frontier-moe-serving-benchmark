@@ -4,29 +4,30 @@
 > 2026년 4~7월에 공개된 frontier MoE 체크포인트 9개를 대상으로 합니다.
 
 B200 8장 단일 노드(AWS `p6-b200.48xlarge`)에서 490 GiB 이상 MoE 모델을 vLLM으로 서빙하고
-벤치마크한 실측 기록입니다. 모델별로 기동, 정답 검증, 5개 시나리오 벤치마크를 uv와 Docker 양쪽에서
-같은 조건으로 수행했습니다(A.X-K2만 uv 전용). 전부 TP8이 필수인 크기이고 DeepSeek-V4-Pro만
-EP를 함께 씁니다.
+측정한 결과입니다. 모델별로 서버 기동, 정답 검증, 5개 시나리오 벤치마크를 uv와 Docker에서
+같은 조건으로 수행했습니다(A.X-K2는 uv 전용). 모든 체크포인트는 TP8로 실행했고,
+DeepSeek-V4-Pro만 EP를 함께 사용합니다.
 
-## Why this repo?
+## 이 저장소가 필요한 이유
 
-frontier MoE 모델을 단일 노드에 올릴 때 정작 필요한 정보가 흩어져 있거나 없습니다.
+Frontier MoE 모델을 단일 노드에 배포할 때 필요한 정보는 여러 문서와 모델 카드에 흩어져
+있습니다.
 
-- **vLLM 레시피는 단일 요청 기준으로만 성능을 말합니다.** "tps up to 70+ for single request" 같은
-  문구는 다중 사용자 서빙에서 그대로 재현되지 않습니다. 실제로 측정한 7개 모델 전부 concurrency 32에서
-  추측 디코딩이 손해였습니다.
+- **vLLM 레시피의 단일 요청 성능만으로 다중 사용자 성능을 판단하기 어렵습니다.**
+  "tps up to 70+ for single request" 같은 수치는 concurrency가 높을 때 달라질 수 있습니다.
+  이 실험에서는 MTP를 지원하는 7개 모델 모두 concurrency 32에서 throughput이 낮아졌습니다.
 - **모델 카드의 파라미터 수로는 메모리를 예측할 수 없습니다.** 정밀도 혼합 때문에 bytes/param이 0.54(V4-Pro,
   FP4 expert)에서 2.04(Nemotron, BF16)까지 갈립니다. 1.6T DeepSeek-V4-Pro와 743B GLM-5.2의 실제 메모리 차이는 14%뿐입니다.
-- **모델 카드의 권장 설정이 내 환경에서 최적이라는 보장은 없습니다.** 카드는 보통 여러 변형과 여러
-  하드웨어를 함께 다루므로, 실제로 쓸 체크포인트와 GPU 조합에서 직접 재보는 편이 안전합니다.
+- **모델 카드의 권장 설정이 모든 환경에서 최적인 것은 아닙니다.** 모델 카드는 여러 체크포인트와
+  하드웨어를 함께 다루므로, 사용할 체크포인트와 GPU 조합에서 직접 측정해야 합니다.
 - **B200에서 공식 검증된 모델은 Nemotron-3-Ultra 하나뿐입니다.** vLLM 레시피 YAML에
   `hardware: b200: verified`가 있는 것이 이 모델뿐이고, 나머지는 H200이나 B300, MI355X, GB200
   기준이라 B200은 "요구사항은 충족하지만 목록에 없는" 구성이었습니다.
 
-그래서 9개 체크포인트를 같은 하드웨어, 같은 시나리오로 재현 가능하게 측정하고 구성 근거와 부딪힌 문제를
-함께 남겼습니다. 측정은 `runner` 패키지로 자동화해 명령 한 줄로 재현됩니다.
+9개 체크포인트를 같은 하드웨어와 시나리오로 측정하고, 구성 근거와 실행 중 확인한 문제를
+함께 기록했습니다. `runner` 패키지로 기동, 검증, 측정을 자동화해 명령 한 줄로 재현할 수 있습니다.
 
-## Getting Started
+## 시작하기
 
 ```bash
 bash scripts/download.sh                                # 기본값 GLM-5.2-FP8, MODEL_ID로 변경
@@ -43,8 +44,8 @@ python3 -m runner overview                              # 9개 모델 종합표
 
 ### 다운로드 전에: 들어갈지 먼저 확인
 
-가중치를 1.5 TB 내려받은 뒤에 "안 들어간다"를 알면 시간과 대역폭이 날아갑니다.
-HuggingFace 주소만 넣으면 GPU 6종에 대해 필요한 장수와 남는 메모리를 알려줍니다.
+가중치를 1.5 TB 내려받은 뒤 HBM이 부족하다는 사실을 확인하면 시간과 대역폭을 낭비하게 됩니다.
+Hugging Face 주소만 넣으면 GPU 6종에 대해 필요한 장수와 남는 메모리를 알려줍니다.
 
 ```bash
 python3 -m runner estimate https://huggingface.co/skt/A.X-K2   # URL, repo id 둘 다 됩니다
@@ -53,19 +54,20 @@ python3 -m runner estimate                                     # 인수 없으�
 
 ![runner estimate 실행 화면](images/estimate.png)
 
-위는 A.X-K2를 URL로 조회한 것이고, 아래는 인수 없이 실행해 대화형으로 물어본 것입니다.
+위 화면의 첫 결과는 A.X-K2 URL을 직접 입력한 경우이고, 두 번째 결과는 인수 없이 실행한
+대화형 모드입니다.
 `min`이 가중치가 들어가는 최소 장수, `free`가 그때 남는 메모리입니다. `*`는 사양 기반
 추정치이고 B200과 RTX 6000 Pro만 실측입니다.
 
-실측 10건(B200 8장 9개 + RTX 6000 Pro 2장 1개)에서 KV 토큰 수까지 오차 0.29% 이내로
-재현하고, 실측이 없는 아키텍처는 숫자를 지어내지 않습니다. 판정 근거와 한계는
+실측 10건(B200 8장 9개, RTX 6000 Pro 2장 1개)에서 KV 토큰 수를 오차 0.29% 이내로
+재현했습니다. 근거가 부족한 아키텍처에는 KV 추정값을 표시하지 않습니다. 판정 근거와 한계는
 [hbm-budget-estimation.md](guides/hbm-budget-estimation.md)에 있습니다.
 
-## Benchmark Results
+## 벤치마크 결과
 
 ### 대상 모델
 
-| 모델 | 크기 (total-active) | weights (실측) | attention | 공개일 | HuggingFace |
+| 모델 | 크기 (total-active) | weights (실측) | attention | 공개일 | Hugging Face |
 |---|---|---|---|---|---|
 | [GLM-5.2-FP8](models/glm-5.2-fp8/) | 743B-A39B | 703.7 GiB (141 shards) | MLA 78 layer | 2026-06-16 | [zai-org/GLM-5.2-FP8](https://huggingface.co/zai-org/GLM-5.2-FP8) |
 | [DeepSeek-V4-Pro-FP8](models/deepseek-v4-pro-fp8/) | 1.6T-A49B | 805.3 GiB (64 shards) | CSA + HCA 압축 | 2026-04-22 | [deepseek-ai/DeepSeek-V4-Pro](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) |
@@ -77,14 +79,14 @@ python3 -m runner estimate                                     # 인수 없으�
 | [K-EXAONE-2.0-FP8](models/k-exaone-2.0-fp8/) | 750B-A37B | 700.4 GiB (39 shards) | 일반 78 layer | 2026-07-30 | [LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8) |
 | [K-EXAONE-2.0-NVFP4](models/k-exaone-2.0-nvfp4/) | 750B-A37B | 490.2 GiB (53 shards) | 일반 78 layer | 2026-07-30 | [LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4) |
 
-모델명 뒤 정밀도 접미사는 이 저장소의 폴더 규칙입니다. HuggingFace repo에는 표기가 없는 경우도
+모델명 뒤 정밀도 접미사는 이 저장소의 폴더 규칙입니다. Hugging Face repository에는 표기가 없는 경우도
 있는데(예: `deepseek-ai/DeepSeek-V4-Pro`가 곧 FP8 체크포인트), 실제 정밀도는 각 체크포인트의
 config에서 읽어 확인했습니다. `python3 -m runner list`로 볼 수 있습니다.
 
 ### 측정 시나리오
 
 실제 사용 패턴 3가지(짧은 대화, 문서 요약, 코드 생성)에 concurrency 부하 2단계를 더한 5개입니다.
-9개 모델 전부 같은 축으로 측정했습니다.
+9개 모델을 모두 같은 조건으로 측정했습니다.
 
 | 시나리오 | 입력 토큰 | 출력 토큰 | concurrency | 요청 수 | 무엇을 보는가 |
 |---|---|---|---|---|---|
@@ -103,23 +105,23 @@ config에서 읽어 확인했습니다. `python3 -m runner list`로 볼 수 있�
 이 저장소는 모든 모델을 MTP를 켠 구성과 끈 구성으로 각각 측정했습니다. 표의 `off / on`이 그것입니다.
 
 <details>
-<summary><b>MTP가 무엇이고 왜 양쪽을 재는가</b></summary>
+<summary><b>MTP가 무엇이며 왜 활성화와 비활성화를 모두 측정했는가</b></summary>
 
 MTP(Multi-Token Prediction)는 모델에 내장된 추측 디코딩(speculative decoding)입니다. 보통 LLM은
 한 스텝에 토큰 하나를 만들지만, MTP는 작은 draft 모듈로 다음 토큰 여러 개를 먼저 예측하고 본 모델이
 그것들을 한 번에 검증합니다. 맞은 토큰은 그대로 채택하고 틀린 지점부터 버립니다.
 
 - **채택되면 이득입니다.** 한 번의 forward로 여러 토큰이 나오므로 토큰당 시간(TPOT)이 줄어듭니다.
-- **채택률과 무관하게 연산은 늘어납니다.** draft 생성과 검증에 추가 계산이 들어갑니다. GPU가 놀고
-  있으면 거의 공짜지만, 배치가 꽉 차면 그 연산이 다른 요청에 쓸 자원을 가져갑니다.
-- **draft 개수**는 모델마다 다릅니다(이 저장소에서는 1~5개). 많이 예측하면 잘 맞았을 때 이득이 크고
-  틀렸을 때 낭비도 큽니다.
+- **채택률과 무관하게 연산은 늘어납니다.** draft 생성과 검증에 추가 계산이 필요합니다. GPU
+  사용률이 낮을 때는 영향이 작지만, 배치가 가득 차면 다른 요청과 연산 자원을 경쟁합니다.
+- **draft 개수**는 모델마다 다릅니다(이 저장소에서는 1~5개). 많이 예측하면 채택됐을 때 이득이 크지만,
+  채택되지 않은 draft의 연산 overhead도 커집니다.
 
-그래서 한쪽만 재면 결론이 틀립니다. 실제로 단일 요청에서 +109%였던 모델이 concurrency 32에서는
--76%였습니다. 켜고 끄는 것은 서버 플래그 하나(`--speculative-config`)이므로 워크로드에 맞춰 고르면
-됩니다.
+한쪽만 측정하면 workload별 차이를 놓칠 수 있습니다. 단일 요청에서 +109%였던 모델도
+concurrency 32에서는 -76%였습니다. 서버 플래그(`--speculative-config`)로 전환할 수 있으므로
+실제 workload에서 두 구성을 비교하세요.
 
-한 가지 지표 함정이 있습니다. MTP를 켜면 **TPOT와 ITL이 갈라집니다.** 한 스텝에서 여러 토큰이
+지표를 해석할 때 주의할 점이 있습니다. MTP를 켜면 **TPOT와 ITL이 달라집니다.** 한 스텝에서 여러 토큰이
 나오므로 ITL은 "스텝 사이 간격", TPOT는 "토큰당 시간"이 되고, 그 비율(ITL/TPOT)이 스텝당 실제
 토큰 수입니다. 이 값이 1.00이면 MTP가 실제로는 동작하지 않은 것입니다. 체감 속도는 TPOT로 봐야
 합니다.
@@ -243,10 +245,10 @@ throughput만으로는 체감 속도를 알 수 없습니다. 아래는 `MTP off
 Nemotron의 S3 TTFT가 2693ms로 큰 것은 과부하가 아니라 `--max-num-seqs 16`(레시피 지정값, 다른
 모델은 32) 때문입니다. 클라이언트가 32개를 보내도 서버가 16개만 받으므로 나머지가 대기합니다.
 GLM의 S3 MTP on에서 TTFT p95가 8250ms로 튀는 것은 첫 웨이브에 한정된 현상이고, TPOT가 같은 방향
-(16.43 → 39.41ms)이므로 throughput 하락은 실제입니다. 긴 입력(S4)에서 TTFT tail이 벌어지는 것은
-chunked prefill이 여러 요청을 같은 스텝에 묶기 때문이고 이상 현상이 아닙니다.
+(16.43 → 39.41ms)이므로 throughput 하락은 실제입니다. 긴 입력(S4)의 높은 TTFT tail은
+chunked prefill이 여러 요청을 같은 step에 묶어 처리한 결과이며, queue 대기로 발생한 값은 아닙니다.
 
-## Key Findings
+## 주요 결과
 
 **추측 디코딩은 켜는 것이 항상 이득은 아닙니다.** MTP를 켰을 때의 throughput 변화율입니다. draft 토큰
 수가 1~5로 다르고 attention도 MLA, CSA+HCA, sliding-window, Mamba로 전부 다른데 concurrency가
@@ -267,7 +269,7 @@ chunked prefill이 여러 요청을 같은 스텝에 묶기 때문이고 이상 
 
 | 시나리오 | MTP로 빨라진 모델 | 해석 |
 |---|---|---|
-| S1 (c=1) | 7개 중 5개 | GPU가 놀고 있어 draft 연산이 거의 공짜 |
+| S1 (c=1) | 7개 중 5개 | GPU 사용률이 낮아 draft 연산의 영향이 작음 |
 | S2 (c=8) | 7개 중 1개 | 배치가 차기 시작해 draft가 다른 요청의 자원을 가져감 |
 | S3 (c=32) | **7개 중 0개** | 전부 느려졌고 최대 -76.4% |
 | S4 (c=8, 입력 4000) | 7개 중 4개 | prefill이 지배적이라 decode 경쟁이 덜함 |
@@ -285,7 +287,7 @@ chunked prefill이 여러 요청을 같은 스텝에 묶기 때문이고 이상 
 활성화되지 않은 상태입니다. K-EXAONE FP8이 그 사례로, acceptance rate 실측도 0.0%였습니다. 서버
 로그를 뒤지지 않고 벤치마크 결과만으로 확인할 수 있습니다.
 
-## 검증 환경 (Test Bed)
+## 검증 환경
 
 | 항목 | 값 |
 |---|---|
@@ -300,18 +302,22 @@ chunked prefill이 여러 요청을 같은 스텝에 묶기 때문이고 이상 
 |---|---|
 | `runner/` | 측정 자동화 (레지스트리, 기동, 벤치마크, 요약, preflight) |
 | `scripts/` | 공통 다운로더와 uv 환경 구성 |
-| `models/<MODEL>/` | 모델별 `README.md`(띄우는 법과 함정), `uv/`와 `docker/` 기동 경로, `benchmark.md` 결과 분석 |
+| `models/<MODEL>/` | 모델별 `README.md`(실행 방법과 주의사항), `uv/`와 `docker/` 기동 경로, `benchmark.md` 결과 분석 |
 | `guides/` | 시작하기 전에 읽는 안내 (다운로드 전 HBM 예산 판정) |
-| `troubleshooting/` | 부딪힌 뒤 찾는 기록 (uv 환경 문제 12가지, 벤치마크 신뢰성, A.X K2 이식) |
+| `troubleshooting/` | 실행 중 확인한 문제와 해결 방법 (uv 환경 문제 12가지, 벤치마크 신뢰성, A.X K2 이식) |
 
 모델별 상세: [GLM-5.2](models/glm-5.2-fp8/benchmark.md), [V4-Pro](models/deepseek-v4-pro-fp8/benchmark.md), [MiMo](models/mimo-2.5-pro-fp8/benchmark.md), [Ring](models/ring-2.6-1t-fp8/benchmark.md),
 [Inkling](models/inkling-nvfp4/benchmark.md), [Nemotron](models/nemotron-3-ultra-bf16/benchmark.md), [A.X-K2](models/ax-k2-fp8/benchmark.md), [K-EXAONE FP8](models/k-exaone-2.0-fp8/benchmark.md), [K-EXAONE NVFP4](models/k-exaone-2.0-nvfp4/benchmark.md).
 시작 전에 볼 것은 [hbm-budget-estimation.md](guides/hbm-budget-estimation.md)이고,
-구성 근거와 부딪힌 문제는 [uv-native-setup-b200.md](troubleshooting/uv-native-setup-b200.md), [benchmark-integrity.md](troubleshooting/benchmark-integrity.md), [axk2-vllm-backport.md](troubleshooting/axk2-vllm-backport.md), [SUMMARY.md](SUMMARY.md)에 있습니다.
+구성 근거와 해결 방법은 [uv-native-setup-b200.md](troubleshooting/uv-native-setup-b200.md),
+[benchmark-integrity.md](troubleshooting/benchmark-integrity.md),
+[axk2-vllm-backport.md](troubleshooting/axk2-vllm-backport.md), [SUMMARY.md](SUMMARY.md)에 있습니다.
 
-## Limitations
+## 한계
 
-- 같은 설정 재측정 시 throughput이 재현되지 않습니다. 원인 미확정이며 JIT 컴파일, 큐 겹침, 워밍업 부재 가설은 배제되었고 TPOT와 ITL 중위값은 일치합니다.
+- 일부 첫 측정 세트에서 throughput이 재현되지 않았습니다. 원인은 확인하지 못했으며, JIT
+  compile, queue overlap, warmup 누락은 원인에서 제외했습니다. 해당 실행에서도 TPOT와 ITL
+  중앙값은 일치했습니다.
 - NVFP4의 출력 품질은 검증하지 않았습니다. 속도와 메모리 이득만 측정했으므로 실사용 전에 확인이 필요합니다.
 - KV 캐시는 모델별 기본 `max-model-len`에서 측정해 조건이 통일되지 않았습니다.
 - 1M 컨텍스트, DP + EP 구성, Nemotron NVFP4 변형은 측정하지 않았습니다.

@@ -109,7 +109,7 @@ spec on/off 비교 대상이 아닙니다. 요약 표의 ITL/TPOT가 1.00인 것
 
 Ring-2.6-1T도 같은 이유로 단일 구성입니다.
 
-### 첫 측정은 버려야 합니다
+### 첫 측정은 warmup 결과로 제외합니다
 
 첫 회차에서 S2의 TTFT p95/p50이 19.3배, S4가 2.9배로 벌어졌습니다. 원인은
 sparse MLA 커널 일부가 `flashinfer-jit-cache`에 없어 런타임에 NVIDIA 서버에서
@@ -130,8 +130,9 @@ flashinfer.jit: Fetching .../fmhaSm100fKernel_...HQk576HV512...TokenSparse....cu
 | S5 | 504.57 | 503.06 | 15.48 | 15.53 | 1.1x | 1.1x |
 
 **TPOT는 전 시나리오에서 0.2~0.7% 일치합니다.** 토큰 생성 속도 자체는 흔들리지
-않았고 첫 토큰만 지연됐습니다. 커널 캐시가 채워진 뒤 사라지므로 이 문서의 수치는
-2회차입니다. `~/.cache/flashinfer`와 `VLLM_CACHE_ROOT`를 영구 저장소에 두세요.
+않았고 첫 토큰만 지연됐습니다. kernel cache가 채워진 뒤에는 이 지연이 사라지므로
+이 문서에는 2회차 수치를 사용했습니다. `~/.cache/flashinfer`와 `VLLM_CACHE_ROOT`는
+영구 저장소에 두는 편이 좋습니다.
 
 ## 서빙 구성
 
@@ -160,8 +161,8 @@ thinking 모드는 정답 검증에서 확인했습니다. 같은 질문에 기�
 | 파서 동작 | `</think>`가 있는 출력을 주면 정확히 분리 (직접 호출로 확인) |
 | chat API 응답 | `</think>`가 없는 경우가 있어 `reasoning_content`가 비어 옴 |
 
-파서나 이식의 문제가 아니라 모델이 `</think>`를 항상 내지는 않기 때문입니다. 클라이언트는
-`reasoning_content`가 없을 때도 동작하도록 짜는 편이 안전합니다
+parser나 이식의 문제가 아니라 모델이 `</think>`를 항상 출력하지 않기 때문입니다. client는
+`reasoning_content`가 없을 때도 동작하도록 구현해야 합니다
 ([client_example.py](client_example.py)가 그렇게 되어 있습니다).
 
 MoE 백엔드는 `deep_gemm`으로 고정합니다. 블록 스케일 FP8이고, auto가 고르는

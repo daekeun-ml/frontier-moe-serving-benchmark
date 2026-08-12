@@ -1,10 +1,11 @@
 # K-EXAONE-2.0-FP8
 
-750B total / 37B active MoE, 78 layer, FP8 e4m3 block [128,128].
+총 750B, active 37B 규모의 78-layer MoE 모델입니다. FP8 e4m3 block [128,128]
+체크포인트를 사용합니다.
 
-[HuggingFace](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
 
-## 띄우기
+## 서버 실행
 
 ```bash
 cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
@@ -20,18 +21,21 @@ python3 -m runner bench k-exaone-2.0-fp8 --spec off  # 5개 시나리오 측정
 
 ## 추측 디코딩 (MTP)
 
-MTP 기본 꺼짐 (draft 1)입니다. 반대로 하려면 `SPEC_DECODING=1`을 주세요.
+기본값은 MTP 비활성화(draft 1)입니다. 활성화하려면 `SPEC_DECODING=1`을 지정하세요.
 
 ```bash
 SPEC_DECODING=1 bash uv/serve.sh                    # 켜기
 python3 -m runner bench k-exaone-2.0-fp8 --spec on  # 측정
 ```
 
-## 주의할 점
+## 확인할 사항
 
-- **vLLM nightly + torch 2.13을 씁니다.** stable 0.26.0이 대문자 `ExaoneMoEForCausalLM`으로 등록해서 이 체크포인트(소문자 `ExaoneMoeForCausalLM`)를 해석하지 못합니다. 그래서 다른 모델과 수치를 직접 비교할 수 없습니다.
+- **vLLM nightly와 torch 2.13을 사용합니다.** Stable 0.26.0은
+  `ExaoneMoEForCausalLM`으로 등록돼 있어 이 체크포인트의 `ExaoneMoeForCausalLM`을
+  해석하지 못합니다. 다른 모델은 vLLM과 torch 버전이 달라 성능 수치를 직접 비교할 수 없습니다.
 - **MTP가 작동하지 않습니다.** acceptance rate 0.0%, ITL/TPOT 1.00이고 전 시나리오에서 손해입니다. 이 저장소에서 유일한 사례입니다.
-- `--moe-backend deep_gemm`을 명시합니다. `auto`가 고르는 `flashinfer_trtllm`이 FP8 block scale MoE에서 깨집니다.
+- `--moe-backend deep_gemm`을 명시합니다. `auto`가 선택하는 `flashinfer_trtllm`은
+  이 FP8 block-scale MoE 구성에서 오류가 발생했습니다.
 - `CUDAGRAPH_MODE`가 `FULL_DECODE_ONLY`입니다. README가 B200에서 생성 붕괴를 경고해서 prefill 그래프를 뺐습니다.
 
 ## 구성

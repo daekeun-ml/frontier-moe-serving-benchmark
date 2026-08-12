@@ -103,12 +103,12 @@ MTP off에서 TPOT 6.42ms와 ITL 6.41ms가 같습니다(S1). MTP on에서는 4.5
 1.60배 갈라집니다. 이 비율이 스텝당 실제 토큰 수이고, 설정이 실제로 적용됐는지
 확인하는 데 씁니다.
 
-### S4에서 총 throughput이 유독 큽니다
+### S4의 총 throughput에는 prefill 처리량이 포함됩니다
 
-S4의 총 tok/s가 큰 것은 입력 160,000토큰을 밀어넣은 prefill throughput이 합산된
+S4의 총 tok/s가 큰 것은 입력 160,000토큰을 처리한 prefill throughput이 합산된
 값이기 때문입니다. 사용자 체감 생성 속도는 출력 tok/s(593.20)를 봐야 합니다.
 
-## 왜 NVFP4인가
+## NVFP4 선택 근거
 
 BF16 원본(`thinkingmachines/Inkling`)은 **1773.9 GiB**로 B200 8장 예산(1432 GiB)을
 넘어 단일 노드에 들어가지 않습니다. NVFP4는 551.3 GiB입니다.
@@ -133,11 +133,11 @@ embedding, layer 0~1 dense MLP는 BF16으로 남습니다.
 도구: `vllm bench serve` (`--dataset-name random`, `--backend openai-chat`,
 `--ignore-eos`, `--seed 42`). 실행은 `python3 -m runner bench`입니다.
 
-## 기동 중 겪은 문제 2가지
+## 서버 기동 문제 2가지
 
 ### 1. uv 환경에 scipy가 필요합니다
 
-가중치 로딩 중 워커가 죽습니다.
+가중치 로딩 중 worker process가 종료됩니다.
 
 ```
 File ".../vllm/models/inkling/common/towers.py", line 100, in plan_out_scales
@@ -168,10 +168,10 @@ if CUDA_VERSION.major == 12 and CUDA_VERSION.minor == 9:
     # 구 API: 결과 타입을 첫 인자로 넘김
 ```
 
-CUDA 13 환경인데 12.9로 보고되면 구 API 분기를 타고, 신 API의 `nvvm.fmax`에 3-인자를
-넘겨 깨집니다.
+CUDA 13 환경인데 12.9로 보고되면 구 API 분기를 타고, 신 API의 `nvvm.fmax`에 인자
+3개를 전달해 오류가 발생합니다.
 
-**다만 이 저장소의 최종 측정은 4.7.0에서 이뤄졌고 오류 없이 완주했습니다.** 당시와
+**다만 이 저장소의 최종 측정은 4.7.0에서 완료됐고 해당 오류는 발생하지 않았습니다.** 당시와
 지금 사이에 다른 패키지 버전이 바뀌었을 가능성이 있는데, 그 시점 로그가 남아 있지 않아
 원인을 특정하지 못했습니다. `fmax()` 오류를 만나면 아래로 버전을 확인하고, 12.9가
 나오면 `nvidia-cutlass-dsl==4.6.2`로 내리는 것이 우회책입니다.
