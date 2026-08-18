@@ -1,46 +1,56 @@
+[**English**](README.md) | [Korean](README_ko.md)
+
 # A.X-K2-FP8
 
-총 688B, active 33B 규모의 MoE 모델입니다. MLA와 Sparse Gated Attention을 사용하며,
-61개 layer로 구성됩니다. Block-scaled FP8 e4m3로 학습됐고 license는 Apache-2.0입니다.
+This is a 688B-total, 33B-active MoE model with 61 layers. It uses MLA and
+Sparse Gated Attention, was trained with block-scaled FP8 E4M3, and is licensed
+under Apache-2.0.
 
-[Hugging Face](https://huggingface.co/skt/A.X-K2) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py) | [vLLM 이식 기록](../../troubleshooting/axk2-vllm-backport.md)
+[Hugging Face](https://huggingface.co/skt/A.X-K2) | [Benchmark results and analysis](benchmark.md) | [Client example](client_example.py) | [vLLM backport notes](../../troubleshooting/axk2-vllm-backport.md)
 
-## 서버 실행
-
-```bash
-cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드 + axk2 이식
-bash serve.sh           # 포트 8000
-```
-
-저장소 루트에서 `runner`로 검증과 측정을 돌립니다.
+## Start the Server
 
 ```bash
-python3 -m runner verify ax-k2-fp8            # 기동 + 정답 + tool calling
-python3 -m runner bench ax-k2-fp8 --spec off  # 5개 시나리오 측정
+cd uv && bash setup.sh  # First run: create the venv, build DeepGEMM, and apply the axk2 backport
+bash serve.sh           # Port 8000
 ```
 
-## 추측 디코딩 (MTP)
+Run validation and benchmarks with `runner` from the repository root.
 
-이 모델은 MTP 경로가 없어 단일 구성으로만 측정했습니다. `--spec on`은 지원하지 않습니다.
+```bash
+python3 -m runner verify ax-k2-fp8            # Startup, correctness, and tool calling
+python3 -m runner bench ax-k2-fp8 --spec off  # Run the five benchmark scenarios
+```
 
-## 확인할 사항
+## Speculative Decoding (MTP)
 
-- **upstream vLLM에 이 모델이 없습니다.** `setup.sh`가 SKT 포크의 지원분을 0.26.0에 이식합니다. `uv sync`를 다시 돌리면 이식분이 사라지므로 preflight가 기동 전에 검사합니다 ([이식 상세](../../troubleshooting/axk2-vllm-backport.md)).
-- Docker 경로는 제공하지 않습니다. 현재 image에는 이식 patch를 적용하지 않았습니다.
-- `enable_thinking`은 요청별로 적용되지만 `reasoning_content`가 항상 반환되지는 않습니다.
-  클라이언트는 이 field가 없는 응답도 처리하도록 구현하세요
-  ([client_example.py](client_example.py) 참고).
+This model has no MTP path and was measured in a single configuration.
+`--spec on` is not supported.
 
-## 구성
+## Notes
 
-| 항목 | 값 |
+- **Upstream vLLM does not support this model.** `setup.sh` ports the required
+  support from SKT's fork into vLLM 0.26.0. Running `uv sync` again removes the
+  backport, so preflight checks for it before startup
+  ([backport details](../../troubleshooting/axk2-vllm-backport.md)).
+- No Docker path is provided because the current image does not include the
+  backport.
+- `enable_thinking` is applied per request, but `reasoning_content` is not
+  always returned. Clients should also handle responses without that field;
+  see [client_example.py](client_example.py).
+
+## Configuration
+
+| Item | Value |
 |---|---|
-| 파서 | `--tool-call-parser hermes`, `--reasoning-parser deepseek_v3` |
+| Parsers | `--tool-call-parser hermes`, `--reasoning-parser deepseek_v3` |
 | served-model-name | `ax-k2-fp8` |
-| 기동 경로 | uv 전용 |
+| Startup path | uv only |
 
-`uv/serve.sh`에 플래그마다 왜 그 값인지 주석으로 적어두었습니다. 기본값은 환경변수로
-덮어쓸 수 있습니다(`MODEL_DIR`, `MAX_MODEL_LEN`, `MAX_NUM_SEQS`, `TP`, `PORT` 등).
+`uv/serve.sh` documents the reason for each flag. Defaults can be overridden
+with environment variables such as `MODEL_DIR`, `MAX_MODEL_LEN`,
+`MAX_NUM_SEQS`, `TP`, and `PORT`.
 
-측정 조건을 통일하려고 카드나 레시피의 권장값을 바꾼 곳이 있고, 무엇을 바꿨는지도
-`serve.sh` 주석에 있습니다.
+Some model-card or recipe defaults were changed to keep measurement conditions
+consistent. Those changes and their rationale are also documented in
+`serve.sh`.

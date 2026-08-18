@@ -1,52 +1,63 @@
+[**English**](README.md) | [Korean](README_ko.md)
+
 # K-EXAONE-2.0-NVFP4
 
-K-EXAONE 2.0의 NVFP4 group 16(ModelOpt) 변형입니다. 총 750B, active 37B 규모입니다.
+This is the NVFP4 group-16 (ModelOpt) variant of K-EXAONE 2.0, with 750B total
+and 37B active parameters.
 
-[Hugging Face](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4) | [Benchmark results and analysis](benchmark.md) | [Client example](client_example.py)
 
-## 서버 실행
-
-```bash
-cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
-bash serve.sh           # 포트 8000
-```
-
-저장소 루트에서 `runner`로 검증과 측정을 돌립니다.
+## Start the Server
 
 ```bash
-python3 -m runner verify k-exaone-2.0-nvfp4            # 기동 + 정답 + tool calling
-python3 -m runner bench k-exaone-2.0-nvfp4 --spec off  # 5개 시나리오 측정
+cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
+bash serve.sh           # Port 8000
 ```
 
-## 추측 디코딩 (MTP)
-
-기본값은 MTP 비활성화(draft 1)입니다. 활성화하려면 `SPEC_DECODING=1`을 지정하세요.
+Run validation and benchmarks with `runner` from the repository root.
 
 ```bash
-SPEC_DECODING=1 bash uv/serve.sh                      # 켜기
-python3 -m runner bench k-exaone-2.0-nvfp4 --spec on  # 측정
+python3 -m runner verify k-exaone-2.0-nvfp4            # Startup, correctness, and tool calling
+python3 -m runner bench k-exaone-2.0-nvfp4 --spec off  # Run the five benchmark scenarios
 ```
 
-## 확인할 사항
+## Speculative Decoding (MTP)
 
-- **`lm_head` patch가 필요합니다.** vLLM `exaone_moe.py`가 `ParallelLMHead`에 `prefix`를
-  전달하지 않아 `lm_head`가 양자화되고 shape이 절반으로 줄어듭니다(3072 대 6144).
-  `setup.sh`가 patch를 적용하고 preflight가 누락을 검사합니다
-  ([근거](../../troubleshooting/uv-native-setup-b200.md#12-k-exaone-nvfp4가-lm_head-shape-불일치로-로드에-실패합니다)).
-- **vLLM nightly + torch 2.13을 씁니다.** FP8 변형과 같은 이유입니다.
-- MTP는 채택은 되지만(acceptance 38.9~51.8%) throughput 이득은 거의 없습니다. FP8 변형과 다른 점입니다.
-- KV 캐시가 이 저장소에서 가장 큽니다. 4-bit 양자화의 품질 손실은 측정하지 않았습니다.
+MTP is disabled by default with one draft token. Set `SPEC_DECODING=1` to
+enable it.
 
-## 구성
+```bash
+SPEC_DECODING=1 bash uv/serve.sh                      # Enable MTP
+python3 -m runner bench k-exaone-2.0-nvfp4 --spec on  # Benchmark MTP
+```
 
-| 항목 | 값 |
+## Notes
+
+- **An `lm_head` patch is required.** vLLM's `exaone_moe.py` does not pass
+  `prefix` to `ParallelLMHead`, causing `lm_head` to be quantized and its
+  dimension to be halved from 6,144 to 3,072. `setup.sh` applies the patch and
+  preflight checks that it is present
+  ([evidence, section 12](../../troubleshooting/uv-native-setup-b200.md)).
+- **This configuration uses vLLM nightly and PyTorch 2.13** for the same
+  reason as the FP8 variant.
+- MTP accepts drafts at a rate of 38.9% to 51.8%, but provides little
+  throughput benefit. This differs from the FP8 variant, where no drafts are
+  accepted.
+- This checkpoint has the largest KV cache in the repository. The quality loss
+  from 4-bit quantization was not evaluated.
+
+## Configuration
+
+| Item | Value |
 |---|---|
-| 파서 | `--tool-call-parser qwen3_xml`, `--reasoning-parser qwen3` |
+| Parsers | `--tool-call-parser qwen3_xml`, `--reasoning-parser qwen3` |
 | served-model-name | `k-exaone-2.0-nvfp4` |
-| 기동 경로 | uv, Docker (AWS DLC) |
+| Startup paths | uv, Docker (AWS DLC) |
 
-`uv/serve.sh`에 플래그마다 왜 그 값인지 주석으로 적어두었습니다. 기본값은 환경변수로
-덮어쓸 수 있습니다(`MODEL_DIR`, `MAX_MODEL_LEN`, `MAX_NUM_SEQS`, `TP`, `PORT` 등).
+`uv/serve.sh` documents the reason for each flag. Defaults can be overridden
+with environment variables such as `MODEL_DIR`, `MAX_MODEL_LEN`,
+`MAX_NUM_SEQS`, `TP`, and `PORT`.
 
-측정 조건을 통일하려고 카드나 레시피의 권장값을 바꾼 곳이 있고, 무엇을 바꿨는지도
-`serve.sh` 주석에 있습니다.
+Some model-card or recipe defaults were changed to keep measurement conditions
+consistent. Those changes and their rationale are also documented in
+`serve.sh`.

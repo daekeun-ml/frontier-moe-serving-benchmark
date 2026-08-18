@@ -1,49 +1,54 @@
+[**English**](README.md) | [Korean](README_ko.md)
+
 # GLM-5.2-FP8
 
-총 743B, active 39B 규모의 MoE 모델입니다. 78개 MLA layer와 FP8 e4m3 block
-[128,128] 체크포인트로 구성됩니다.
+This is a 743B-total, 39B-active MoE model with 78 MLA layers and an FP8 E4M3
+block-[128,128] checkpoint.
 
-[Hugging Face](https://huggingface.co/zai-org/GLM-5.2-FP8) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/zai-org/GLM-5.2-FP8) | [Benchmark results and analysis](benchmark.md) | [Client example](client_example.py)
 
-## 서버 실행
-
-```bash
-cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
-bash serve.sh           # 포트 8000
-```
-
-저장소 루트에서 `runner`로 검증과 측정을 돌립니다.
+## Start the Server
 
 ```bash
-python3 -m runner verify glm-5.2-fp8            # 기동 + 정답 + tool calling
-python3 -m runner bench glm-5.2-fp8 --spec off  # 5개 시나리오 측정
+cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
+bash serve.sh           # Port 8000
 ```
 
-## 추측 디코딩 (MTP)
-
-기본값은 MTP 활성화입니다. 비활성화하려면 `NO_SPEC_DECODING=1`을 지정하세요.
+Run validation and benchmarks with `runner` from the repository root.
 
 ```bash
-NO_SPEC_DECODING=1 bash uv/serve.sh             # 끄기
-python3 -m runner bench glm-5.2-fp8 --spec off  # 측정
+python3 -m runner verify glm-5.2-fp8            # Startup, correctness, and tool calling
+python3 -m runner bench glm-5.2-fp8 --spec off  # Run the five benchmark scenarios
 ```
 
-## 확인할 사항
+## Speculative Decoding (MTP)
 
-- MTP를 켜면 단일 요청은 크게 빨라지지만 concurrency 32에서는 throughput이 낮아집니다.
-  실제 workload에서 두 구성을 비교하세요.
-- MTP on에서 TPOT와 ITL이 크게 갈라집니다. 체감 속도는 TPOT로 읽어야 합니다.
+MTP is enabled by default. Set `NO_SPEC_DECODING=1` to disable it.
 
-## 구성
+```bash
+NO_SPEC_DECODING=1 bash uv/serve.sh             # Disable MTP
+python3 -m runner bench glm-5.2-fp8 --spec off  # Benchmark without MTP
+```
 
-| 항목 | 값 |
+## Notes
+
+- MTP greatly improves single-request performance, but lowers throughput at
+  concurrency 32. Compare both configurations against the target workload.
+- TPOT and ITL diverge substantially with MTP enabled. Use TPOT to assess
+  perceived generation speed.
+
+## Configuration
+
+| Item | Value |
 |---|---|
-| 파서 | `--tool-call-parser glm47`, `--reasoning-parser glm45` |
+| Parsers | `--tool-call-parser glm47`, `--reasoning-parser glm45` |
 | served-model-name | `glm-5.2-fp8` |
-| 기동 경로 | uv, Docker (AWS DLC) |
+| Startup paths | uv, Docker (AWS DLC) |
 
-`uv/serve.sh`에 플래그마다 왜 그 값인지 주석으로 적어두었습니다. 기본값은 환경변수로
-덮어쓸 수 있습니다(`MODEL_DIR`, `MAX_MODEL_LEN`, `MAX_NUM_SEQS`, `TP`, `PORT` 등).
+`uv/serve.sh` documents the reason for each flag. Defaults can be overridden
+with environment variables such as `MODEL_DIR`, `MAX_MODEL_LEN`,
+`MAX_NUM_SEQS`, `TP`, and `PORT`.
 
-측정 조건을 통일하려고 카드나 레시피의 권장값을 바꾼 곳이 있고, 무엇을 바꿨는지도
-`serve.sh` 주석에 있습니다.
+Some model-card or recipe defaults were changed to keep measurement conditions
+consistent. Those changes and their rationale are also documented in
+`serve.sh`.

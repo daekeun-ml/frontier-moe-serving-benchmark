@@ -1,51 +1,60 @@
+[**English**](README.md) | [Korean](README_ko.md)
+
 # Inkling-NVFP4
 
-총 975B, active 41B 규모의 multimodal MoE 모델입니다. Relative attention과 short
-convolution을 사용하며, NVFP4 group 16(ModelOpt) 체크포인트로 배포합니다.
+This is a 975B-total, 41B-active multimodal MoE model. It uses relative
+attention and short convolution and is distributed as an NVFP4 group-16
+(ModelOpt) checkpoint.
 
-[Hugging Face](https://huggingface.co/thinkingmachines/Inkling-NVFP4) | [측정 결과와 분석](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/thinkingmachines/Inkling-NVFP4) | [Benchmark results and analysis](benchmark.md) | [Client example](client_example.py)
 
-## 서버 실행
-
-```bash
-cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
-bash serve.sh           # 포트 8000
-```
-
-저장소 루트에서 `runner`로 검증과 측정을 돌립니다.
+## Start the Server
 
 ```bash
-python3 -m runner verify inkling-nvfp4            # 기동 + 정답 + tool calling
-python3 -m runner bench inkling-nvfp4 --spec off  # 5개 시나리오 측정
+cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
+bash serve.sh           # Port 8000
 ```
 
-## 추측 디코딩 (MTP)
-
-기본값은 MTP 비활성화(draft 1)입니다. 활성화하려면 `SPEC_DECODING=1`을 지정하세요.
+Run validation and benchmarks with `runner` from the repository root.
 
 ```bash
-SPEC_DECODING=1 bash uv/serve.sh                 # 켜기
-python3 -m runner bench inkling-nvfp4 --spec on  # 측정
+python3 -m runner verify inkling-nvfp4            # Startup, correctness, and tool calling
+python3 -m runner bench inkling-nvfp4 --spec off  # Run the five benchmark scenarios
 ```
 
-## 확인할 사항
+## Speculative Decoding (MTP)
 
-- **BF16 원본은 8×B200에 들어가지 않습니다.** `thinkingmachines/Inkling`의 가중치는
-  1773.9 GiB이며, vLLM recipe도 NVFP4 체크포인트를 기본 경로로 안내합니다.
-- uv 경로에서는 `scipy`가 없으면 기동하지 않습니다. vision tower가 요구하는데 vLLM 의존성에는 없습니다.
-- vLLM 0.26.0은 draft 1개만 허용합니다. Recipe의 Blackwell 설정은 8개를 지정하지만,
-  이 버전에서는 `Inkling MTP currently supports exactly one speculative token` 오류가 발생합니다.
+MTP is disabled by default with one draft token. Set `SPEC_DECODING=1` to
+enable it.
 
-## 구성
+```bash
+SPEC_DECODING=1 bash uv/serve.sh                 # Enable MTP
+python3 -m runner bench inkling-nvfp4 --spec on  # Benchmark MTP
+```
 
-| 항목 | 값 |
+## Notes
+
+- **The BF16 source checkpoint does not fit on 8xB200.**
+  `thinkingmachines/Inkling` contains 1,773.9 GiB of weights, and the vLLM
+  recipe also directs Blackwell users to the NVFP4 checkpoint.
+- The uv path requires `scipy` to start. The vision tower needs it, but it is
+  not included in vLLM's dependencies.
+- vLLM 0.26.0 allows exactly one draft token. The Blackwell recipe specifies
+  eight, but this version fails with
+  `Inkling MTP currently supports exactly one speculative token`.
+
+## Configuration
+
+| Item | Value |
 |---|---|
-| 파서 | `--tool-call-parser inkling`, `--reasoning-parser inkling`, `--tokenizer-mode inkling` |
+| Parsers | `--tool-call-parser inkling`, `--reasoning-parser inkling`, `--tokenizer-mode inkling` |
 | served-model-name | `inkling-nvfp4` |
-| 기동 경로 | uv, Docker (AWS DLC) |
+| Startup paths | uv, Docker (AWS DLC) |
 
-`uv/serve.sh`에 플래그마다 왜 그 값인지 주석으로 적어두었습니다. 기본값은 환경변수로
-덮어쓸 수 있습니다(`MODEL_DIR`, `MAX_MODEL_LEN`, `MAX_NUM_SEQS`, `TP`, `PORT` 등).
+`uv/serve.sh` documents the reason for each flag. Defaults can be overridden
+with environment variables such as `MODEL_DIR`, `MAX_MODEL_LEN`,
+`MAX_NUM_SEQS`, `TP`, and `PORT`.
 
-측정 조건을 통일하려고 카드나 레시피의 권장값을 바꾼 곳이 있고, 무엇을 바꿨는지도
-`serve.sh` 주석에 있습니다.
+Some model-card or recipe defaults were changed to keep measurement conditions
+consistent. Those changes and their rationale are also documented in
+`serve.sh`.

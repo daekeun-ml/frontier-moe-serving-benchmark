@@ -1,4 +1,4 @@
-[English](README.md) | **한국어**
+[English](README.md) | [**한국어**](README_ko.md)
 
 # Frontier MoE Serving & Benchmarking
 
@@ -73,15 +73,15 @@ B200과 RTX 6000 Pro만 실측입니다.
 
 | 모델 | 크기 (total-active) | weights (실측) | attention | 공개일 | Hugging Face |
 |---|---|---|---|---|---|
-| [GLM-5.2-FP8](models/glm-5.2-fp8/) | 743B-A39B | 703.7 GiB (141 shards) | MLA 78 layer | 2026-06-16 | [zai-org/GLM-5.2-FP8](https://huggingface.co/zai-org/GLM-5.2-FP8) |
-| [DeepSeek-V4-Pro-FP8](models/deepseek-v4-pro-fp8/) | 1.6T-A49B | 805.3 GiB (64 shards) | CSA + HCA 압축 | 2026-04-22 | [deepseek-ai/DeepSeek-V4-Pro](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) |
-| [MiMo-V2.5-Pro-FP8](models/mimo-2.5-pro-fp8/) | 1.02T-A42B | 962.4 GiB (34 shards) | hybrid (full + SWA 128) | 2026-04-27 | [XiaomiMiMo/MiMo-V2.5-Pro](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro) |
-| [Ring-2.6-1T-FP8](models/ring-2.6-1t-fp8/) | 1T-A50B | 970.3 GiB (175 shards) | hybrid linear + MLA | 2026-05-14 | [inclusionAI/Ring-2.6-1T](https://huggingface.co/inclusionAI/Ring-2.6-1T) |
-| [Inkling-NVFP4](models/inkling-nvfp4/) | 975B-A41B | 551.3 GiB (34 shards) | relative + sconv | 2026-07-14 | [thinkingmachines/Inkling-NVFP4](https://huggingface.co/thinkingmachines/Inkling-NVFP4) |
-| [Nemotron-3-Ultra-BF16](models/nemotron-3-ultra-bf16/) | 550B-A55B | 1044.1 GiB (225 shards) | Transformer-Mamba | 2026-06-03 | [nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16) |
-| [A.X-K2-FP8](models/ax-k2-fp8/) | 688B-A33B | 646.7 GiB (346 shards) | MLA + sparse (SGA) 61 layer | 2026-07-28 | [skt/A.X-K2](https://huggingface.co/skt/A.X-K2) |
-| [K-EXAONE-2.0-FP8](models/k-exaone-2.0-fp8/) | 750B-A37B | 700.4 GiB (39 shards) | 일반 78 layer | 2026-07-30 | [LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8) |
-| [K-EXAONE-2.0-NVFP4](models/k-exaone-2.0-nvfp4/) | 750B-A37B | 490.2 GiB (53 shards) | 일반 78 layer | 2026-07-30 | [LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4) |
+| [GLM-5.2-FP8](models/glm-5.2-fp8/README_ko.md) | 743B-A39B | 703.7 GiB (141 shards) | MLA 78 layer | 2026-06-16 | [zai-org/GLM-5.2-FP8](https://huggingface.co/zai-org/GLM-5.2-FP8) |
+| [DeepSeek-V4-Pro-FP8](models/deepseek-v4-pro-fp8/README_ko.md) | 1.6T-A49B | 805.3 GiB (64 shards) | CSA + HCA 압축 | 2026-04-22 | [deepseek-ai/DeepSeek-V4-Pro](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) |
+| [MiMo-V2.5-Pro-FP8](models/mimo-2.5-pro-fp8/README_ko.md) | 1.02T-A42B | 962.4 GiB (34 shards) | hybrid (full + SWA 128) | 2026-04-27 | [XiaomiMiMo/MiMo-V2.5-Pro](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro) |
+| [Ring-2.6-1T-FP8](models/ring-2.6-1t-fp8/README_ko.md) | 1T-A50B | 970.3 GiB (175 shards) | hybrid linear + MLA | 2026-05-14 | [inclusionAI/Ring-2.6-1T](https://huggingface.co/inclusionAI/Ring-2.6-1T) |
+| [Inkling-NVFP4](models/inkling-nvfp4/README_ko.md) | 975B-A41B | 551.3 GiB (34 shards) | relative + sconv | 2026-07-14 | [thinkingmachines/Inkling-NVFP4](https://huggingface.co/thinkingmachines/Inkling-NVFP4) |
+| [Nemotron-3-Ultra-BF16](models/nemotron-3-ultra-bf16/README_ko.md) | 550B-A55B | 1044.1 GiB (225 shards) | Transformer-Mamba | 2026-06-03 | [nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16) |
+| [A.X-K2-FP8](models/ax-k2-fp8/README_ko.md) | 688B-A33B | 646.7 GiB (346 shards) | MLA + sparse (SGA) 61 layer | 2026-07-28 | [skt/A.X-K2](https://huggingface.co/skt/A.X-K2) |
+| [K-EXAONE-2.0-FP8](models/k-exaone-2.0-fp8/README_ko.md) | 750B-A37B | 700.4 GiB (39 shards) | 일반 78 layer | 2026-07-30 | [LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8) |
+| [K-EXAONE-2.0-NVFP4](models/k-exaone-2.0-nvfp4/README_ko.md) | 750B-A37B | 490.2 GiB (53 shards) | 일반 78 layer | 2026-07-30 | [LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4) |
 
 모델명 뒤 정밀도 접미사는 이 저장소의 폴더 규칙입니다. Hugging Face repository에는 표기가 없는 경우도
 있는데(예: `deepseek-ai/DeepSeek-V4-Pro`가 곧 FP8 체크포인트), 실제 정밀도는 각 체크포인트의
