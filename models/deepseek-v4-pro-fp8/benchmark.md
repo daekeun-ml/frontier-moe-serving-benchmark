@@ -16,7 +16,7 @@ B200 ×8 (183 GiB, NVLink 풀메시), **TP=8 + expert parallel**, FP8 KV 캐시,
 권장 목록에는 없지만 서버 기동과 정상 응답을 확인했으며, 아래는 해당 구성의 측정 결과입니다.
 이 저장소가 측정한 8개 체크포인트 중
 레시피가 B200을 공식 검증한 것은 Nemotron-3-Ultra 하나뿐입니다
-([README](../../README.md#이-저장소가-필요한-이유) 참고).
+([README](../../README_ko.md#이-저장소가-필요한-이유) 참고).
 
 용어(TTFT / TPOT / ITL / E2EL / p50, p95, p99)는
 [GLM-5.2 benchmark.md](../glm-5.2-fp8/benchmark.md#용어-정의)와 같습니다.

@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# vLLM의 exaone_moe.py에 lm_head prefix를 넣습니다. K-EXAONE NVFP4 로딩 버그 우회.
+# Add the lm_head prefix in vLLM's exaone_moe.py to work around an NVFP4 load bug.
 #
-# 증상 (NVFP4에서만 발생):
+# Symptom (NVFP4 only):
 #   RuntimeError: The size of tensor a (3072) must match the size of tensor b (6144)
 #     at non-singleton dimension 1
 #   FAILED param prefix='lm_head.weight' param.shape=(19200, 3072)
 #
-# 원인: exaone_moe.py가 ParallelLMHead를 만들 때 prefix를 넘기지 않습니다.
-#   prefix가 기본값 ""이면 ModelOpt의 is_layer_excluded("")가 False가 되어
-#   hf_quant_config.json의 exclude_modules에 lm_head가 있어도 무시되고,
-#   lm_head가 NVFP4로 양자화됩니다. 그러면 hidden_size 6144가 packing factor 2로
-#   3072가 되어 BF16 체크포인트(153600 x 6144)와 shape이 어긋납니다.
+# Cause: exaone_moe.py does not pass a prefix when constructing ParallelLMHead.
+#   With the default prefix "", ModelOpt.is_layer_excluded("") returns False.
+#   This ignores lm_head in hf_quant_config.json's exclude_modules and
+#   quantizes lm_head to NVFP4. hidden_size 6144 is then packed to 3072, which
+#   does not match the BF16 checkpoint shape of 153600 x 6144.
 #
-#   vLLM 0.26.1rc1.dev523 기준으로 ParallelLMHead를 쓰는 모델 133개 중 127개는
-#   prefix를 넘기고 exaone_moe.py가 그 예외입니다. FP8 변형은 lm_head를 양자화하지
-#   않으므로 이 버그가 드러나지 않습니다.
+#   In vLLM 0.26.1rc1.dev523, 127 of 133 models using ParallelLMHead pass the
+#   prefix; exaone_moe.py is an exception. The FP8 variant does not quantize
+#   lm_head, so the bug is not exposed there.
 #
-# 사용법: bash scripts/patch-exaone-lm-head.sh <model-uv-dir>
-#   uv sync를 다시 돌리면 패치가 사라지므로 setup 후 매번 실행해야 합니다.
+# Usage: bash scripts/patch-exaone-lm-head.sh <model-uv-dir>
+#   `uv sync` removes the patch, so rerun it after every setup.
 
 set -euo pipefail
 

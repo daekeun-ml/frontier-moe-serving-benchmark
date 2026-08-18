@@ -148,10 +148,11 @@ import vllm.transformers_utils.model_arch_config_convertor as conv
 assert "AXK2ForCausalLM" in ModelRegistry.get_supported_archs(), "arch 등록 실패"
 assert AXK2Config.model_type == "axk2", "model_type 불일치"
 assert "axk2" in _CONFIG_REGISTRY, "config 레지스트리 등록 실패"
-# MLA 경로 판정에 axk2가 들어갔는지. 빠지면 조용히 일반 attention으로 폴백합니다.
+# Verify that axk2 participates in MLA path selection; otherwise it silently
+# falls back to standard attention.
 assert conv.__file__ and '"axk2"' in open(conv.__file__).read(), "is_deepseek_mla 미등록"
-# 모델 모듈이 실제로 import되는지. axk2.py가 요구하는 vLLM 내부 심볼이
-# 0.26.0에 없으면 여기서 ImportError로 드러납니다.
+# Import the model module so missing vLLM 0.26.0 internals required by axk2.py
+# surface here as ImportError.
 import importlib
 
 mod = importlib.import_module("vllm.model_executor.models.axk2")

@@ -1,37 +1,37 @@
 #!/usr/bin/env bash
-# MiMo-V2.5-Pro 서빙 (8×B200 183 GiB, NVLink 풀메시). uv 네이티브.
+# Serve MiMo-V2.5-Pro on 8xB200 183 GiB with full-mesh NVLink. Native uv path.
 #
-# 근거: vLLM 공식 레시피 원본 YAML
+# Source: official vLLM recipe YAML.
 #   https://github.com/vllm-project/recipes/blob/main/models/XiaomiMiMo/MiMo-V2.5-Pro.yaml
 #   https://recipes.vllm.ai/XiaomiMiMo/MiMo-V2.5-Pro
 #
-# 모델: 1.02T total / 42B active, 70 layers (1 dense + 69 MoE), 384 routed experts (top-8),
-#       hybrid attention (full-attention + sliding-window 128, 6:1 비율),
-#       네이티브 FP8 (block-wise e4m3 128×128), MTP 3-layer 헤드.
+# Model: 1.02T total / 42B active, 70 layers (1 dense + 69 MoE),
+#       384 routed experts (top-8), hybrid attention with full attention and
+#       sliding-window 128 at a 6:1 ratio, native block-wise e4m3 128x128 FP8,
+#       and a three-layer MTP head.
 #
-# ⚠️ 레시피는 H200 8장만 verified이고 "Stable vLLM does not yet support MiMo V2.5"라며
-#    전용 이미지(vllm/vllm-openai:mimov25-cu129)를 권합니다. 다만 그 문구는 레시피
-#    작성 시점(2026-04-27, min_vllm_version 0.21.0) 기준입니다. vLLM 0.26.0에는
-#    MiMoV2ForCausalLM이 등록되어 있어 stable로 시도합니다(실측 결과는 README 참고).
-#    vram_minimum_gb = 1224 < 1432 GiB (B200 8장)이라 메모리는 충족합니다.
+# The recipe verifies only 8xH200 and says "Stable vLLM does not yet support
+# MiMo V2.5," recommending vllm/vllm-openai:mimov25-cu129. That statement dates
+# to the recipe's 2026-04-27 publication with min_vllm_version 0.21.0. vLLM
+# 0.26.0 registers MiMoV2ForCausalLM, so this path tests stable. See the README
+# for measured results. vram_minimum_gb is 1224, below 1432 GiB on 8xB200.
 #
-# 플래그별 이유 (출처: YAML의 어느 항목에서 왔는지 표시)
-#   [base_args]  --trust-remote-code            커스텀 아키텍처(MiMoV2ForCausalLM)
-#   [base_args]  --generation-config vllm       체크포인트의 generation_config.json 대신
-#                vLLM 기본 샘플링을 씁니다. 레시피가 명시한 값입니다.
-#   [variant]    --tensor-parallel-size 8       weights 962.4 GiB는 1장(183 GiB)에 안 들어감
-#   [variant]    --gpu-memory-utilization 0.95  레시피 지정값(기본 0.9보다 높임)
-#   [variant]    --max-model-len auto           vLLM이 KV 예산에 맞춰 자동 결정.
-#                레시피가 지정한 값이라 그대로 씁니다. 컨텍스트를 고정하려면
-#                MAX_MODEL_LEN=131072 처럼 넘기세요.
+# Flag rationale, with source YAML section:
+#   [base_args]  --trust-remote-code            custom MiMoV2ForCausalLM architecture
+#   [base_args]  --generation-config vllm       use vLLM sampling defaults
+#                instead of checkpoint generation_config.json, as specified
+#                by the recipe
+#   [variant]    --tensor-parallel-size 8       962.4 GiB cannot fit one 183 GiB GPU
+#   [variant]    --gpu-memory-utilization 0.95  recipe value, above default 0.9
+#   [variant]    --max-model-len auto           let vLLM fit context to the KV
+#                budget. Set MAX_MODEL_LEN=131072 to fix a context length.
 #   [features]   --tool-call-parser mimo, --enable-auto-tool-choice
 #   [features]   --reasoning-parser mimo
 #
-# MTP 추측 디코딩은 opt-in이고 **draft 1 토큰**입니다(레시피 spec_decoding).
-# 기본값을 끔으로 둔 이유: GLM-5.2(draft 5)와 V4-Pro(draft 2) 실측에서 추측 디코딩이
-# 단일 요청은 2배 이상 빠르지만 동시성 32에서는 60~70% 느려졌습니다
-# (models/glm-5.2-fp8/benchmark.md). 단일 요청 지연에 최적화하려면 SPEC_DECODING=1.
-# 참고로 레시피는 MTP로 "~3x output speed"를 주장합니다.
+# MTP is opt-in and drafts one token. It defaults off because GLM-5.2 with five
+# drafts and V4-Pro with two were more than twice as fast for one request but
+# 60-70% slower at concurrency 32. Set SPEC_DECODING=1 for single-request
+# latency. The recipe claims approximately 3x output speed with MTP.
 
 set -euo pipefail
 
@@ -46,7 +46,7 @@ PORT="${PORT:-8000}"
 GPU_UTIL="${GPU_UTIL:-0.95}"
 NUM_SPEC_TOKENS="${NUM_SPEC_TOKENS:-1}"
 
-# 벤치마크/실험용 스위치 (기본은 레시피 권장 구성)
+# Benchmark and experiment switches; defaults follow the recipe.
 SPEC_DECODING="${SPEC_DECODING:-0}"
 BENCH_MODE="${BENCH_MODE:-0}"
 
@@ -58,13 +58,13 @@ fi
 
 source .venv/bin/activate
 
-# 기동 전 사전 점검 (deep_gemm 부재, flashinfer 버전 불일치 등).
-# 왜: uv sync를 다시 돌리면 소스 빌드한 deep_gemm이 제거되고, 그 상태로
-# 기동하면 FP8 경로가 느린 커널로 조용히 폴백해 벤치마크가 왜곡됩니다.
+# Preflight checks for missing deep_gemm, FlashInfer version mismatches, and
+# related issues. A later uv sync removes source-built deep_gemm; startup would
+# then silently use a slower FP8 kernel and distort benchmarks.
 VENV_PY="$SCRIPT_DIR/.venv/bin/python" NEEDS_DEEPGEMM=1 \
   bash "$SCRIPT_DIR/../../../scripts/preflight.sh" || exit 1
 
-# deep_gemm이 import 시점에 nvcc를 찾으므로 런타임에도 CUDA_HOME이 필요합니다.
+# CUDA_HOME is required at runtime because deep_gemm finds nvcc during import.
 export CUDA_HOME="$SCRIPT_DIR/.venv/lib/python3.12/site-packages/nvidia/cu13"
 export PATH="$CUDA_HOME/bin:$PATH"
 export VLLM_DEEP_GEMM_WARMUP=skip

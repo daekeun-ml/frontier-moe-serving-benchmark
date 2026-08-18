@@ -1,45 +1,45 @@
 #!/usr/bin/env bash
-# DeepSeek-V4-Pro 서빙 (8×B200 183 GiB, NVLink 풀메시). uv 네이티브.
+# Serve DeepSeek-V4-Pro on 8xB200 183 GiB with full-mesh NVLink. Native uv path.
 #
-# 근거는 vLLM 공식 레시피입니다. 다만 웹 페이지의 코드 블록은 MI355X(ROCm) 예시뿐이라
-# CUDA용 정확한 인자는 레시피 원본 YAML에서 가져왔습니다:
+# Based on the official vLLM recipe. The web page shows only an MI355X (ROCm)
+# code block, so exact CUDA arguments come from the source YAML:
 #   https://github.com/vllm-project/recipes/blob/main/models/deepseek-ai/DeepSeek-V4-Pro.yaml
 #   https://recipes.vllm.ai/deepseek-ai/DeepSeek-V4-Pro
 #
-# ⚠️ B200 8장은 레시피의 "Recommended deployments" 목록에 없습니다
-#    (B300 / H200 / MI355X / GB200 NVL4만 있음). 그래도 시도하는 근거는:
-#      - YAML에 blackwell hardware_override가 명시되어 있음
+# 8xB200 is absent from the recipe's "Recommended deployments" list, which
+# names only B300, H200, MI355X, and GB200 NVL4. It is still justified because:
+#      - the YAML declares a Blackwell hardware_override
 #        (--attention_config.use_fp4_indexer_cache=True)
-#      - default variant의 vram_minimum_gb = 960 < 1432 GiB (B200 8장)
-#      - default_strategy가 single_node_tep이고 max_gpus 8을 허용
-#    즉 "지원 목록에 없지만 요구사항은 충족"입니다. 실측 결과는 README를 보세요.
+#      - the default variant requires 960 GiB, below 1432 GiB on 8xB200
+#      - default_strategy is single_node_tep and permits max_gpus 8
+# This is an unlisted configuration that satisfies the requirements. See the
+# README for measured results.
 #
-# 플래그별 이유 (출처: YAML의 어느 항목에서 왔는지 표시)
-#   [base_args]  --trust-remote-code           커스텀 아키텍처(DeepseekV4ForCausalLM)
-#   [base_args]  --kv-cache-dtype fp8          KV 절감
-#   [base_args]  --block-size 256              V4 계열 권장값
-#   [features]   --tokenizer-mode deepseek_v4  V4 전용 tokenizer/chat template
+# Flag rationale, with source YAML section:
+#   [base_args]  --trust-remote-code           custom DeepseekV4ForCausalLM architecture
+#   [base_args]  --kv-cache-dtype fp8          reduce KV memory
+#   [base_args]  --block-size 256              recommended for the V4 family
+#   [features]   --tokenizer-mode deepseek_v4  V4-specific tokenizer/chat template
 #   [features]   --tool-call-parser deepseek_v4, --enable-auto-tool-choice
 #   [features]   --reasoning-parser deepseek_v4
 #   [strategy single_node_tep] --tensor-parallel-size 8 --enable-expert-parallel
-#                TP가 GPU 수와 같아야 dense layer 복제로 인한 OOM을 피합니다.
-#                TP는 dense를, EP는 expert를 쪼갭니다.
+#                TP must equal the GPU count to avoid OOM from dense-layer
+#                replication. TP shards dense layers; EP shards experts.
 #   [strategy]   --compilation-config '{"cudagraph_mode":"FULL_AND_PIECEWISE","custom_ops":["all"]}'
 #   [hw blackwell] --attention_config.use_fp4_indexer_cache=True
-#                sparse attention indexer 캐시를 FP4로 둡니다. Blackwell 전용이고
-#                웹 페이지 산문에는 없는 항목입니다.
+#                Store the sparse-attention indexer cache in FP4. This is
+#                Blackwell-specific and absent from the web-page prose.
 #   [variant default + blackwell] --moe-backend deep_gemm_mega_moe
-#                FP8 전용 MoE 메가커널. NVFP4 변형은 이걸 못 씁니다.
-#                DeepGEMM이 설치되어 있어야 합니다(setup.sh가 빌드).
+#                FP8-only MoE mega-kernel; the NVFP4 variant cannot use it.
+#                DeepGEMM must be installed, which setup.sh builds.
 #
-# MTP 추측 디코딩은 opt-in이고 **draft 2 토큰**입니다(GLM-5.2는 5).
-# 기본값을 끔으로 둔 이유: GLM-5.2 실측에서 MTP가 단일 요청은 +107%인데 동시성
-# 32에서는 -69%로 역전됐습니다(models/glm-5.2-fp8/benchmark.md). 단일 사용자 지연에
-# 최적화하려면 SPEC_DECODING=1로 켜세요.
+# MTP is opt-in and drafts two tokens, versus five for GLM-5.2. It defaults off
+# because GLM-5.2 measurements improved 107% for one request but reversed to a
+# 69% loss at concurrency 32. Set SPEC_DECODING=1 for single-user latency.
 #
-# MAX_MODEL_LEN 기본값 131072의 의미: 레시피는 H200에서 200000을 쓰고 Think Max
-# 모드는 393216 이상을 요구합니다. 먼저 131072로 기동을 검증하고 KV 예산 로그를
-# 보고 올리는 순서를 권합니다. Think Max를 쓰려면 MAX_MODEL_LEN=393216 이상.
+# MAX_MODEL_LEN defaults to 131072. The recipe uses 200000 on H200, while Think
+# Max requires at least 393216. Validate startup at 131072, inspect the KV
+# budget, and then increase it. Use 393216 or more for Think Max.
 
 set -euo pipefail
 
@@ -52,9 +52,9 @@ MAX_NUM_SEQS="${MAX_NUM_SEQS:-32}"
 TP="${TP:-8}"
 PORT="${PORT:-8000}"
 
-# 벤치마크/실험용 스위치 (기본은 레시피 권장 구성)
-#   SPEC_DECODING=1  MTP 추측 디코딩(draft 2)을 켭니다.
-#   BENCH_MODE=1     prefix caching을 끕니다(벤치마크 정확도).
+# Benchmark and experiment switches; defaults follow the recipe:
+#   SPEC_DECODING=1  Enable MTP with two draft tokens.
+#   BENCH_MODE=1     Disable prefix caching for benchmark integrity.
 SPEC_DECODING="${SPEC_DECODING:-0}"
 BENCH_MODE="${BENCH_MODE:-0}"
 NUM_SPEC_TOKENS="${NUM_SPEC_TOKENS:-2}"
@@ -67,13 +67,13 @@ fi
 
 source .venv/bin/activate
 
-# 기동 전 사전 점검 (deep_gemm 부재, flashinfer 버전 불일치 등).
-# 왜: uv sync를 다시 돌리면 소스 빌드한 deep_gemm이 제거되고, 그 상태로
-# 기동하면 FP8 경로가 느린 커널로 조용히 폴백해 벤치마크가 왜곡됩니다.
+# Preflight checks for missing deep_gemm, FlashInfer version mismatches, and
+# related issues. A later uv sync removes source-built deep_gemm; startup would
+# then silently use a slower FP8 kernel and distort benchmarks.
 VENV_PY="$SCRIPT_DIR/.venv/bin/python" NEEDS_DEEPGEMM=1 \
   bash "$SCRIPT_DIR/../../../scripts/preflight.sh" || exit 1
 
-# deep_gemm이 import 시점에 nvcc를 찾으므로 런타임에도 CUDA_HOME이 필요합니다.
+# CUDA_HOME is required at runtime because deep_gemm finds nvcc during import.
 export CUDA_HOME="$SCRIPT_DIR/.venv/lib/python3.12/site-packages/nvidia/cu13"
 export PATH="$CUDA_HOME/bin:$PATH"
 export VLLM_DEEP_GEMM_WARMUP=skip

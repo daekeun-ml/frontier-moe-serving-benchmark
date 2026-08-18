@@ -1,11 +1,12 @@
-"""DeepSeek-V4-Pro vLLM 서버용 OpenAI 호환 클라이언트 예제.
+"""OpenAI-compatible client example for the DeepSeek-V4-Pro vLLM server.
 
-먼저 uv/serve.sh 또는 docker/serve.sh로 서버를 띄운 뒤 실행:
+Start the server with uv/serve.sh or docker/serve.sh, then run:
     uv run --with openai python3 client_example.py
 
-V4-Pro는 추론 제어를 chat_template_kwargs에 둡니다. thinking을 명시적으로 켜고
-reasoning_effort로 깊이를 정하는 구조입니다(GLM-5.2는 enable_thinking으로 끄는 방식).
-레시피 권장 샘플링은 temperature=1.0, top_p=1.0입니다.
+V4-Pro exposes reasoning controls through chat_template_kwargs. Enable
+thinking explicitly and select its depth with reasoning_effort. GLM-5.2 instead
+uses enable_thinking to disable reasoning. The recipe recommends
+temperature=1.0 and top_p=1.0.
 """
 
 from openai import OpenAI
@@ -31,14 +32,14 @@ def run(label: str, **extra_body: object) -> None:
 
 
 if __name__ == "__main__":
-    # Non-think — 빠른 응답. 실측 2 토큰.
+    # Non-think: fast response, measured at two tokens.
     run("non-think")
 
-    # Think High — 명시적 CoT. 실측 79 토큰.
+    # Think High: explicit chain of thought, measured at 79 tokens.
     run("think-high", chat_template_kwargs={"thinking": True, "reasoning_effort": "high"})
 
-    # Think Max — 최대 추론. 서버를 --max-model-len 393216 이상으로 띄워야
-    # 잘림 없이 동작합니다(기본 serve.sh는 131072).
+    # Think Max requires --max-model-len 393216 or higher to avoid truncation.
+    # The default serve.sh uses 131072.
     # run("think-max", chat_template_kwargs={"thinking": True, "reasoning_effort": "max"})
 
     # Tool calling

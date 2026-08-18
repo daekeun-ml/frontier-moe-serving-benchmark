@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# ax-k2-fp8 uv 서빙 환경 구성. 공통 스크립트가 환경을 만들고, 그 뒤에
-# A.X K2 모델 지원을 vLLM 0.26.0에 이식합니다.
+# Build the ax-k2-fp8 uv serving environment. The shared script creates the
+# environment, then A.X K2 model support is backported into vLLM 0.26.0.
 #
-# 버전 pin(vllm 0.26.0, flashinfer-jit-cache 0.6.14, CUDA runtime override)은
-# 이 디렉터리의 pyproject.toml에 있고, 우회 5가지는 모델 무관이라
-# scripts/setup-uv-env.sh에 있습니다.
+# Version pins (vLLM 0.26.0, flashinfer-jit-cache 0.6.14, and the CUDA runtime
+# override) live in this directory's pyproject.toml. The five model-independent
+# workarounds live in scripts/setup-uv-env.sh.
 #
-# 이식이 필요한 이유: upstream vLLM에는 AXK2ForCausalLM이 없습니다(AXK1만 있고
-# 그 MLA 경로는 indexer=None으로 고정되어 A.X K2의 Sparse Gated Attention을
-# 표현하지 못합니다). 근거와 이식 범위는 patch 스크립트 주석에 있습니다.
+# The backport is required because upstream vLLM lacks AXK2ForCausalLM. AXK1 is
+# present, but its MLA path hardcodes indexer=None and cannot represent A.X K2's
+# Sparse Gated Attention. See the patch script comments for evidence and scope.
 
 set -euo pipefail
 
@@ -17,6 +17,6 @@ REPO_ROOT="$SCRIPT_DIR/../../.."
 
 bash "$REPO_ROOT/scripts/setup-uv-env.sh" "$SCRIPT_DIR"
 
-# uv sync가 vllm을 재설치하면 이식분이 사라지므로 마지막에 다시 적용합니다.
-# (같은 이유로 serve.sh도 기동 전에 패치 상태를 확인합니다.)
+# Apply the backport last because uv sync reinstalls vLLM and removes it.
+# serve.sh checks patch status before startup for the same reason.
 exec bash "$REPO_ROOT/scripts/patch-axk2-support.sh" "$SCRIPT_DIR"

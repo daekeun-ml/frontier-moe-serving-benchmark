@@ -1,31 +1,31 @@
 #!/usr/bin/env bash
-# K-EXAONE 2.0 750B-A37B (NVFP4) 서빙 (8×B200). Docker.
+# Serve K-EXAONE 2.0 750B-A37B NVFP4 on 8xB200 with Docker.
 #
-# 플래그 근거는 ../uv/serve.sh 주석을 보세요(변형 선택 이유, README와 다르게 한 것,
-# 포크가 불필요한 이유가 모두 거기 있습니다). 여기서는 컨테이너 특유의 부분만 설명합니다.
+# See ../uv/serve.sh for variant selection, README differences, and why forks
+# are unnecessary. This file documents only container-specific behavior.
 #
-# ⚠️ 이 모델만 nightly 이미지를 씁니다. 다른 6개는 AWS DLC 0.26.0입니다.
-#    이유: K-EXAONE config의 architectures가 "ExaoneMoeForCausalLM"(소문자 e)인데
-#    vLLM 0.26.0 stable은 대문자 E로 등록해서 모델 해석에 실패합니다.
-#    upstream main에는 소문자 등록이 병합되었으므로 nightly면 됩니다
-#    (모델 README가 안내하는 git+ 포크 설치는 불필요합니다).
+# This model alone uses the nightly image; the other six use AWS DLC 0.26.0.
+# K-EXAONE config names "ExaoneMoeForCausalLM" with lowercase e, while stable
+# 0.26.0 registers uppercase E and fails model resolution. Upstream main has the
+# lowercase registration, so nightly is sufficient and the model README's git+
+# fork installation is unnecessary.
 #
-#    확인 방법:
+# Verification:
 #      docker run --rm --entrypoint python3 <IMAGE> -c "
 #        from vllm.model_executor.models import registry as R
 #        print('ExaoneMoeForCausalLM' in R._VLLM_MODELS)"
 #
-# nightly 이미지에는 scipy가 없지만 이 모델은 텍스트 전용이라 필요하지 않습니다
-# (Inkling은 vision tower 때문에 필요했습니다). 그래도 EXTRA_PIP로 넣을 수 있게
-# 열어두었습니다.
+# The nightly image lacks scipy, but this text-only model does not require it.
+# Inkling needed scipy for its vision tower. EXTRA_PIP remains available.
 #
-# --moe-backend: auto가 고르는 flashinfer_trtllm이 이 모델에서 깨집니다(실측).
+# --moe-backend: auto-selected flashinfer_trtllm fails on this model.
 #   ValueError: gemm1_alpha, gemm1_beta, and gemm1_clamp_limit are only supported
 #   for Fp8QuantizationType.MxFp8 in FP8 block scale MoE.
-#   블록 스케일 FP8이므로 deep_gemm을 씁니다. 이미지에 deep_gemm이 없으면
-#   WITH_DEEPGEMM=1로 빌드하세요(기본은 1).
+#   The error comes from block-scaled FP8 handling. WITH_DEEPGEMM=1 builds
+#   deep_gemm when absent and is the default, though NVFP4 itself is not an FP8
+#   checkpoint.
 #
-# --ipc=host: vLLM 워커가 공유 메모리로 통신합니다.
+# --ipc=host: vLLM workers communicate through shared memory.
 
 set -euo pipefail
 
@@ -36,10 +36,10 @@ MAX_MODEL_LEN="${MAX_MODEL_LEN:-131072}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-32}"
 TP="${TP:-8}"
 GPU_UTIL="${GPU_UTIL:-0.9}"
-# ⚠️ README는 4를 쓰지만 이 체크포인트는 MTP layer가 1개뿐입니다
-# (config의 num_nextn_predict_layers=1, 텐서도 mtp.layers.0 하나).
-# 이 변형은 acceptance rate가 38.9~51.8%로 MTP가 동작하지만(FP8 변형은 0.0%)
-# throughput 이득은 S5에서만 났습니다. layer 수와 맞춘 1을 기본값으로 씁니다.
+# The README uses four drafts, but this checkpoint has one MTP layer:
+# num_nextn_predict_layers=1 and only mtp.layers.0. MTP works here with
+# 38.9-51.8% acceptance, unlike 0.0% for FP8, but improved throughput only in
+# S5. The default therefore matches the layer count at one.
 NUM_SPEC_TOKENS="${NUM_SPEC_TOKENS:-1}"
 CUDAGRAPH_MODE="${CUDAGRAPH_MODE:-FULL_DECODE_ONLY}"
 MOE_BACKEND="${MOE_BACKEND:-auto}"
@@ -51,8 +51,8 @@ EXTRA_PIP="${EXTRA_PIP:-}"
 CACHE_DIR="${CACHE_DIR:-$HOME/.cache/frontier-moe-lab/docker-kexaone-nvfp4}"
 mkdir -p "$CACHE_DIR/vllm" "$CACHE_DIR/flashinfer"
 
-# DeepGEMM 빌드에 필요한 우회 3가지는 다른 모델의 docker/serve.sh와 동일합니다
-# (수학 라이브러리 헤더 보충, libnvrtc.so, VLLM_DOCKER_BUILD_CONTEXT).
+# DeepGEMM uses the same three workarounds as other Docker paths: add missing
+# math-library headers, link libnvrtc.so, and set VLLM_DOCKER_BUILD_CONTEXT.
 deepgemm_setup=''
 if [ "$WITH_DEEPGEMM" = "1" ]; then
   deepgemm_setup='
@@ -73,11 +73,12 @@ if [ "$WITH_DEEPGEMM" = "1" ]; then
   '
 fi
 
-# NVFP4는 vLLM 패치 없이 로드에 실패합니다.
+# NVFP4 fails to load without a vLLM patch.
 #   RuntimeError: The size of tensor a (3072) must match the size of tensor b (6144)
-# exaone_moe.py가 ParallelLMHead에 prefix를 넘기지 않아 exclude_modules의 lm_head가
-# 무시되고 양자화됩니다. 자세한 내용은 troubleshooting/uv-native-setup-b200.md 12번.
-# 컨테이너 내부 vLLM에는 호스트 패치가 적용되지 않으므로 여기서 다시 넣습니다.
+# exaone_moe.py does not pass a prefix to ParallelLMHead, so lm_head in
+# exclude_modules is ignored and quantized. See item 12 in
+# troubleshooting/uv-native-setup-b200.md. The host patch does not affect vLLM
+# inside the container, so apply it again here.
 lm_head_patch='
     F=$(python3 -c "import vllm.model_executor.models.exaone_moe as m; print(m.__file__)")
     if ! grep -q "prefix=maybe_prefix(prefix, \"lm_head\")" "$F"; then

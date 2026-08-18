@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# vLLM nightly 기반 uv 환경 구성. K-EXAONE 2.0 전용.
+# Build a vLLM-nightly uv environment for K-EXAONE 2.0.
 #
-# 사용법: bash scripts/setup-uv-env-nightly.sh <uv-프로젝트-디렉터리>
+# Usage: bash scripts/setup-uv-env-nightly.sh <uv-project-directory>
 #
-# setup-uv-env.sh(stable용)와 갈라놓은 이유
-#   1) flashinfer-jit-cache 버전을 고정할 수 없습니다. nightly가 pin하는
-#      flashinfer-python 버전이 계속 바뀌므로, 설치된 버전을 읽어 맞는
-#      jit-cache를 나중에 넣습니다(stable용은 pyproject에 0.6.14로 박아둡니다).
-#   2) nightly는 torch 2.13을 씁니다. stable 경로의 CUDA 우회가 그대로
-#      필요한지 여기서 다시 검증합니다(버전이 다르면 상황도 달라집니다).
+# Why this differs from the stable setup-uv-env.sh:
+#   1) flashinfer-jit-cache cannot be pinned. Nightly changes its pinned
+#      flashinfer-python version, so install the matching cache after reading
+#      the installed version. Stable pins 0.6.14 in pyproject.toml.
+#   2) Nightly uses PyTorch 2.13. Revalidate whether the stable CUDA workarounds
+#      remain necessary because version changes may alter the requirements.
 #
-# USE_FORK=1로 실행하면 모델 README가 안내하는 포크를 대신 설치합니다.
-# nightly가 회귀했을 때의 탈출구입니다. 다만 소스 빌드라 30~60분 걸립니다.
+# USE_FORK=1 installs the forks documented by the model README. This is an
+# escape hatch for nightly regressions, but source compilation takes 30-60 minutes.
 
 set -euo pipefail
 
@@ -60,8 +60,9 @@ for p in ("vllm", "torch", "transformers", "flashinfer-python"):
 PY
 
 echo "[4/6] K-EXAONE 아키텍처 등록 확인"
-# 이것이 이 환경의 존재 이유입니다. config는 ExaoneMoeForCausalLM(소문자 e)이고
-# vLLM 0.26.0 stable은 대문자 E로 등록해서 해석에 실패합니다.
+# This is why the environment exists: the config uses ExaoneMoeForCausalLM
+# with a lowercase e, while vLLM 0.26.0 stable registers an uppercase E and
+# therefore fails to resolve the architecture.
 "$VENV/bin/python" - <<'PY'
 import sys
 from vllm.model_executor.models import registry as R
@@ -77,8 +78,8 @@ if missing:
 PY
 
 echo "[5/6] FlashInfer 사전 컴파일 커널 설치 (기동 중 JIT 컴파일 제거)"
-# 버전을 고정하지 않고 설치된 flashinfer-python에 맞춥니다. 어긋나면 커널을
-# 못 찾아 조용히 JIT 경로로 돌아가 기동에 수십 분이 추가됩니다.
+# Match the installed flashinfer-python version instead of pinning one. A
+# mismatch hides the kernels and silently adds tens of minutes of startup JIT.
 FI_VER="$("$VENV/bin/python" -c 'import importlib.metadata as m; print(m.version("flashinfer-python"))' 2>/dev/null || echo "")"
 if [ -z "$FI_VER" ]; then
   echo "      flashinfer-python이 없습니다. 건너뜁니다."
@@ -92,7 +93,7 @@ else
 fi
 
 echo "[6/6] CUDA 툴체인 확인 + DeepGEMM 빌드"
-# stable 경로에서 필요했던 우회가 nightly(torch 2.13)에서도 필요한지 확인합니다.
+# Check whether nightly with PyTorch 2.13 still needs the stable workarounds.
 if [ -d "$CU13" ]; then
   ln -sfn lib "$CU13/lib64" 2>/dev/null || true
   [ -e "$CU13/lib/libcudart.so.13" ] && ln -sfn libcudart.so.13 "$CU13/lib/libcudart.so"
@@ -105,7 +106,7 @@ if [ -d "$CU13" ]; then
   trap 'rm -rf "$tmpdir"' EXIT
   cat > "$tmpdir/probe.cu" <<'CU'
 #include <cuda_runtime.h>
-#include <cuda/std/type_traits>   // cccl — 버전 불일치가 여기서만 드러납니다
+#include <cuda/std/type_traits>   // cccl exposes the version mismatch here
 #include <cstdio>
 int main() { int n = 0; cudaGetDeviceCount(&n); printf("%d\n", n); return 0; }
 CU

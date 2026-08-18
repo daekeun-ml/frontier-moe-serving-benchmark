@@ -1,42 +1,44 @@
 #!/usr/bin/env bash
-# Inkling-NVFP4 서빙 (8×B200). 기본 이미지는 vLLM nightly.
+# Serve Inkling-NVFP4 on 8xB200. The default image is AWS DLC 0.26.0.
 #
-# 플래그 근거는 ../uv/serve.sh 주석을 보세요. 여기서는 컨테이너 특유의 부분만 설명합니다.
+# See ../uv/serve.sh for flag rationale. This file documents container details.
 #
-# 이미지 선택: 레시피에 nightly_required: true가 있지만 min_vllm_version이
-# 0.26.0(현재 최신 stable과 동일)이라, nightly가 실제로 필요한지는 확정적이지
-# 않습니다. 다른 모델과 같은 조건으로 비교하기 위해 AWS DLC 0.26.0을 기본으로 씁니다.
+# Image choice: the recipe declares nightly_required: true, but
+# min_vllm_version is 0.26.0, matching stable here. Whether nightly is actually
+# required is therefore unclear. AWS DLC 0.26.0 is the default so comparisons
+# use the same engine as other models.
 #
-# nightly를 조사한 결과(2026-08-08 시점, vllm 0.26.1rc1.dev511+g700d39b55):
-#   - scipy가 없습니다. Inkling의 vision tower가 scipy를 요구하므로(uv 경로에서
-#     같은 이유로 실패했습니다) 별도 설치가 필요합니다. DLC에는 scipy 1.18.0이 있습니다.
-#   - nvidia-cutlass-dsl 4.6.0으로 vllm#51286(FA4 SM100 split-KV) 버그 버전입니다.
-# nightly로 시도하려면 IMAGE=vllm/vllm-openai:nightly로 넘기고, 그 경우
-# EXTRA_PIP="scipy"를 함께 지정하세요.
+# Nightly investigation on 2026-08-08 with
+# vLLM 0.26.1rc1.dev511+g700d39b55 found:
+#   - scipy is absent. Inkling's vision tower requires it, and the uv path
+#     failed for the same reason. DLC includes scipy 1.18.0.
+#   - nvidia-cutlass-dsl is 4.6.0, affected by the FA4 SM100 split-KV bug in
+#     vllm#51286.
+# To test nightly, set IMAGE=vllm/vllm-openai:nightly and EXTRA_PIP="scipy".
 #
-# 이미지에 flashinfer-jit-cache가 있으면 기동 중 JIT 컴파일이 없습니다
-# (DLC 0.26.0에는 0.6.14가 들어 있습니다). 캐시는 호스트에 마운트해
-# 재기동 때 재사용되게 했습니다.
+# When the image includes flashinfer-jit-cache, startup avoids JIT. DLC 0.26.0
+# includes version 0.6.14. Mount caches on the host for reuse across restarts.
 #
-# --privileged를 붙이는 이유: Inkling 레시피의 실행 예시가 이 플래그를 포함합니다.
-#   FLASH_ATTENTION_CUTE_DSL 경로가 커널 컴파일/프로파일링을 위해 넓은 권한을
-#   요구하는 것으로 보입니다. 없이도 뜨면 빼는 편이 안전합니다(PRIVILEGED=0).
+# Why --privileged is present: the Inkling recipe includes it in the launch
+# example. FLASH_ATTENTION_CUTE_DSL appears to need broader permissions for
+# kernel compilation and profiling. Remove it with PRIVILEGED=0 if startup
+# succeeds without it.
 
 set -euo pipefail
 
 MODEL_DIR="${MODEL_DIR:-/opt/dlami/nvme/models/Inkling-NVFP4}"
-# 다른 모델과 같은 이미지를 씁니다(비교 조건 통일 + scipy 포함).
+# Use the same image as other models for equivalent comparisons and scipy.
 IMAGE="${IMAGE:-public.ecr.aws/deep-learning-containers/vllm:0.26.0-gpu-py312-soci}"
 PORT="${PORT:-8000}"
 MAX_MODEL_LEN="${MAX_MODEL_LEN:-131072}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-32}"
 TP="${TP:-8}"
 SPEC_DECODING="${SPEC_DECODING:-0}"
-NUM_SPEC_TOKENS="${NUM_SPEC_TOKENS:-1}"  # vLLM 0.26.0은 Inkling MTP에 1만 허용
+NUM_SPEC_TOKENS="${NUM_SPEC_TOKENS:-1}"  # vLLM 0.26.0 allows one Inkling MTP draft.
 BENCH_MODE="${BENCH_MODE:-0}"
 PRIVILEGED="${PRIVILEGED:-1}"
-# 이미지에 없는 패키지를 기동 전에 넣습니다. nightly 이미지를 쓸 때는
-# EXTRA_PIP="scipy"가 필요합니다(nightly에는 scipy가 없어 vision tower가 죽습니다).
+# Install packages absent from the image before startup. Nightly requires
+# EXTRA_PIP="scipy" because its missing scipy kills the vision tower.
 EXTRA_PIP="${EXTRA_PIP:-}"
 
 CACHE_DIR="${CACHE_DIR:-$HOME/.cache/frontier-moe-lab/docker-inkling}"

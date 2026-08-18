@@ -30,26 +30,35 @@ python3 -m runner estimate                                                # 대�
 RedHatAI/Kimi-K3-NVFP4
 weights  1,533.0 GiB  [lookup]  83 shards, U8 2722.7B, BF16 57.2B, F32 0.0B
 
-GPU                       per GPU    min     free   free @8  verdict     
--------------------------------------------------------------------------
-RTX 6000 Pro Blackwell *     95.2     >8     -870         -  NO          
-A100 80GB *                  79.7     >8     -982         -  NO          
-H100 80GB *                  79.3     >8     -984         -  NO          
-H200 141GB *                139.9     >8     -548         -  NO          
-B200                        178.3     >8     -271         -  NO          
-B300 *                      286.9      7     +255      +427  OK (7 GPU)  
+GPU                       per GPU    min  AWS EC2 instance                 free   free @8  verdict
+-------------------------------------------------------------------------------------------------------
+L40S 48GB *                  44.8     >8  -                              -1,233         -  NO
+RTX 6000 Pro Blackwell       97.5     >8  -                                -853         -  NO
+A100 80GB *                  79.7     >8  -                                -982         -  NO
+H100 80GB *                  79.3     >8  -                                -984         -  NO
+H200 141GB *                139.9     >8  -                                -548         -  NO
+B200                        178.3     >8  -                                -271         -  NO
+B300 *                      286.9      7  p6-b300.48xlarge (8 GPU)         +255      +427  OK (7 GPU)
 
 basis    util 0.9, overhead 2.8-13.2 GiB/GPU (measured band), max 8 GPUs per node
-         * is spec-derived. Only B200 is measured
+         * is spec-derived; B200 and RTX 6000 Pro are measured
+         AWS EC2 = smallest listed instance for the conservative min count
+                   (availability varies by Region)
          min = fewest GPUs holding the weights, a range means the
                overhead band straddles a card. free is at the low end
-         overhead was only ever measured at TP8; it is smaller at TP2
+         overhead is mostly from TP8; the one TP2 datapoint came out at 4.3
 KV       unknown  [unverified]  MLA. 6% off on the 1 measured model of this kind
          No measured basis, so KV is left unanswered. Read the weights verdict only
 ```
 
-GPU 6종을 한 번에 판정하고, 몇 장이 필요한지와 남는 메모리를 함께 보여줍니다.
+GPU 7종을 한 번에 판정하고, 몇 장이 필요한지와 남는 메모리를 함께 보여줍니다.
 Kimi-K3-NVFP4는 B300 7장에서만 들어갑니다. B200은 8장을 다 써도 355 GiB 모자랍니다.
+
+`AWS EC2 instance`는 `min` 범위의 보수적인 상한을 수용하는 가장 작은 실제 단일 인스턴스
+SKU입니다. G7e는 1/2/4/8 GPU 구성이 있어 RTX PRO 6000 2장이면 `g7e.12xlarge`, 3~4장이면
+`g7e.24xlarge`를 표시합니다. G6e는 1/4/8 GPU 구성만 있고 2-GPU SKU는 없으므로 L40S 2장이
+필요해도 `g6e.12xlarge (4 GPU)`가 표시됩니다. P5e처럼 중간 크기가 없는 제품군은 이론상
+최소 장수보다 큰 8-GPU 인스턴스가 표시될 수 있습니다. 리전별 제공 여부는 별도 확인해야 합니다.
 
 `*` 표시는 사양 기반 추정치입니다. B200과 RTX 6000 Pro는 실측입니다. B200은 `nvidia-smi`가
 GPU당 183,359 MiB(179.06 GiB)를 보고하는데 vLLM은 178.34 GiB를 봅니다. 0.4% 예약이고,
@@ -97,14 +106,15 @@ rank 단위로 보고합니다.
 deepseek-ai/DeepSeek-V4-Flash-0731
 weights  155.4 GiB  [lookup]  48 shards, I8 296.4B, F8_E4M3 6.3B, BF16 1.5B, F32 0.0B
 
-GPU                       per GPU    min     free       KV @2  concurrent  verdict     
----------------------------------------------------------------------------------------
-RTX 6000 Pro Blackwell       97.5      2      +15     300,646        2.3x  OK (2 GPU)  
-A100 80GB *                  79.7      3      +52           -           -  OK (3 GPU)  
-H100 80GB *                  79.3      3      +51           -           -  OK (3 GPU)  
-H200 141GB *                139.9      2      +93   1,818,311       13.9x  OK (2 GPU)  
-B200                        178.3      1       +4   3,194,232       24.4x  OK (1 GPU)  
-B300 *                      286.9      1     +104   7,080,027       54.0x  OK (1 GPU)
+GPU                       per GPU    min  AWS EC2 instance                 free       KV @2  concurrent  verdict
+---------------------------------------------------------------------------------------------------------------------
+L40S 48GB *                  44.8      5  g6e.48xlarge (8 GPU)              +29           -           -  OK (5 GPU)
+RTX 6000 Pro Blackwell       97.5      2  g7e.12xlarge (2 GPU)              +15     300,646        2.3x  OK (2 GPU)
+A100 80GB *                  79.7      3  p4de.24xlarge (8 GPU)             +52           -           -  OK (3 GPU)
+H100 80GB *                  79.3      3  p5.48xlarge (8 GPU)               +51           -           -  OK (3 GPU)
+H200 141GB *                139.9      2  p5e.48xlarge (8 GPU)              +93   1,818,311       13.9x  OK (2 GPU)
+B200                        178.3      1  p6-b200.48xlarge (8 GPU)           +4   3,194,232       24.4x  OK (1 GPU)
+B300 *                      286.9      1  p6-b300.48xlarge (8 GPU)         +104   7,080,027       54.0x  OK (1 GPU)
 ```
 
 추정한 KV 300,646 토큰과 동시 요청 2.3배는 실측값(301,529 토큰, 2.30배)과
@@ -218,6 +228,7 @@ KimiK3ForConditionalGeneration, KimiK3MTPModel, KimiK25ForConditionalGeneration
 
 ## 참고
 
+- [AWS EC2 Accelerated Computing instance specifications](https://docs.aws.amazon.com/ec2/latest/instancetypes/ac.html) (G6e/G7e/P4/P5/P6 GPU 종류와 장수별 인스턴스 사양)
 - [RedHatAI/Kimi-K3-NVFP4](https://huggingface.co/RedHatAI/Kimi-K3-NVFP4) (모델 카드, `--load-format instanttensor`와 `--reasoning-parser kimi_k3` 요구)
 - [moonshotai/Kimi-K3](https://huggingface.co/moonshotai/Kimi-K3) (원본, MXFP4)
 - [Deploying Kimi K3 on Amazon SageMaker HyperPod and Amazon EKS](https://aws.amazon.com/blogs/machine-learning/deploying-kimi-k3-on-amazon-sagemaker-hyperpod-and-amazon-eks/) (`ml.p6-b300.48xlarge` 8×B300 명시)

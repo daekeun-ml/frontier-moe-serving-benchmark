@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Ring-2.6-1T 서빙 (8×B200). AWS Deep Learning Container.
+# Serve Ring-2.6-1T on 8xB200 using AWS Deep Learning Container.
 #
-# 플래그 근거는 ../uv/serve.sh 주석을 보세요. 여기서는 컨테이너 특유의 부분만 설명합니다.
+# See ../uv/serve.sh for flag rationale. This file documents container details.
 #
-# 레시피는 CUDA 경로로 도커 대신 pip 설치를 예시로 듭니다(도커 예시는 ROCm 전용:
-# vllm/vllm-openai-rocm:v0.20.2). AWS DLC 0.26.0을 쓰는 이유는 uv 경로와 vLLM
-# 버전이 같아 비교가 깔끔하고, flashinfer-jit-cache가 들어 있어 기동 중 JIT
-# 컴파일이 없기 때문입니다. min_vllm_version 0.20.2 요구는 충족합니다
-# (BailingMoeV2.5 MLA RoPE fix vllm#41185가 0.20.1에 들어갔습니다).
+# The CUDA recipe demonstrates pip installation rather than Docker; its Docker
+# example is ROCm-only at vllm/vllm-openai-rocm:v0.20.2. AWS DLC 0.26.0 matches
+# the uv path for equivalent comparisons and includes flashinfer-jit-cache to
+# avoid startup JIT. It satisfies min_vllm_version 0.20.2, after the
+# BailingMoeV2.5 MLA RoPE fix in vllm#41185 landed in 0.20.1.
 #
-# 레시피가 features를 비워두었으므로 tool/reasoning 파서를 붙이지 않습니다.
-# <think> 태그는 content에 그대로 들어옵니다. 분리하려면 REASONING_PARSER로 지정하세요.
+# The recipe leaves features empty, so no tool or reasoning parser is enabled.
+# <think> tags remain in content. Set REASONING_PARSER to split them.
 #
-# DeepGEMM은 기본 미설치입니다. Ring은 compressed-tensors FP8이고 레시피가 특정
-# MoE 백엔드를 강제하지 않습니다. 켜려면 WITH_DEEPGEMM=1.
+# DeepGEMM is disabled by default. Ring uses compressed-tensors FP8, and the
+# recipe does not force a specific MoE backend. Set WITH_DEEPGEMM=1 to enable it.
 
 set -euo pipefail
 

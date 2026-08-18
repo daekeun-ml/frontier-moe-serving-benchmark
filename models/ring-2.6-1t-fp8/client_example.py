@@ -1,16 +1,16 @@
-"""Ring-2.6-1T vLLM 서버용 OpenAI 호환 클라이언트 예제.
+"""OpenAI-compatible client example for the Ring-2.6-1T vLLM server.
 
-먼저 uv/serve.sh 또는 docker/serve.sh로 서버를 띄운 뒤 실행:
+Start the server with uv/serve.sh or docker/serve.sh, then run:
     uv run --with openai python3 client_example.py
 
-Ring-2.6-1T는 thinking 전용 모델입니다. 다른 모델들처럼 추론 모드를 켜고 끄는
-스위치가 없고, 항상 <think>...</think> 트레이스를 낸 뒤 답을 씁니다.
-깊이는 chat_template_kwargs의 reasoning_effort(low/medium/high, 기본 high)로 조절합니다.
+Ring-2.6-1T is a thinking-only model. It has no switch to toggle reasoning and
+always emits a <think>...</think> trace before the answer. Control depth with
+reasoning_effort in chat_template_kwargs (low, medium, or high; default high).
 
-⚠️ reasoning_content가 분리되지 않습니다. 레시피의 features가 비어 있어
---reasoning-parser를 붙이지 않는 것이 기본 구성이고, 그 결과 <think> 태그가
-content에 그대로 들어옵니다. 아래 split_thinking()이 그것을 나눕니다.
-분리해서 받고 싶으면 서버를 REASONING_PARSER=<이름>으로 띄워보세요.
+reasoning_content is not separated by default. The recipe leaves features
+empty and does not configure --reasoning-parser, so <think> tags remain in
+content. split_thinking() below separates them. Start the server with
+REASONING_PARSER=<name> to test parser-based separation.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ MODEL = "ring-2.6-1t"
 
 
 def split_thinking(text: str) -> tuple[str, str]:
-    """content에 섞여 오는 <think>...</think>를 (추론, 최종답)으로 분리합니다."""
+    """Split embedded <think>...</think> content into reasoning and final answer."""
     if "</think>" not in text:
         return "", text
     head, _, tail = text.partition("</think>")
@@ -35,7 +35,7 @@ def run(label: str, question: str, max_tokens: int = 4096, **extra_body: object)
         model=MODEL,
         messages=[{"role": "user", "content": question}],
         max_tokens=max_tokens,
-        # 레시피 권장값
+        # Recipe-recommended value.
         temperature=0.6,
         extra_body=extra_body or None,
     )
@@ -49,10 +49,10 @@ def run(label: str, question: str, max_tokens: int = 4096, **extra_body: object)
 if __name__ == "__main__":
     easy = "17 * 19는 얼마야? 최종 정수만 답해."
 
-    # reasoning_effort 기본값은 high입니다.
+    # reasoning_effort defaults to high.
     run("default (effort=high)", easy)
 
-    # 깊이를 낮추면 <think> 트레이스가 짧아집니다.
+    # Lower effort shortens the <think> trace.
     run("effort=low", easy, chat_template_kwargs={"reasoning_effort": "low"})
 
     run(
@@ -62,14 +62,15 @@ if __name__ == "__main__":
         chat_template_kwargs={"reasoning_effort": "high"},
     )
 
-    # Tool calling: 레시피에 tool_calling 항목이 없어 서버에 파서를 붙이지 않았습니다.
-    # 그 상태에서 tools를 보내면 vLLM이 명시적으로 거부합니다(실측):
+    # The recipe has no tool_calling entry, so the server has no tool parser.
+    # vLLM explicitly rejects tools in this configuration:
     #   HTTP 400 — "auto" tool choice requires --enable-auto-tool-choice and
     #              --tool-call-parser to be set
-    # 그리고 vLLM 0.26.0에는 Ring/Bailing 전용 파서가 없습니다(설치된 파서 목록을
-    # 확인했습니다: inkling, glm47_moe, deepseekv4_engine 등은 있으나 ring/bailing 없음).
-    # 레시피가 tool_calling 항목을 비워둔 것과 일치합니다. 범용 파서(hermes, pythonic)로
-    # 시도해볼 수는 있지만 Ring의 출력 형식과 맞는지는 검증되지 않았습니다.
+    # vLLM 0.26.0 also has no Ring/Bailing-specific parser. The installed list
+    # includes inkling, glm47_moe, and deepseekv4_engine, but no ring/bailing
+    # entry. This matches the empty tool_calling recipe field. Generic parsers
+    # such as hermes or pythonic may be testable, but compatibility with Ring's
+    # output format has not been validated.
     print("\n=== tool-calling ===")
     print("생략: 레시피가 tool-call 파서를 지정하지 않습니다")
     print("      (파서 없이 tools를 보내면 HTTP 400: "

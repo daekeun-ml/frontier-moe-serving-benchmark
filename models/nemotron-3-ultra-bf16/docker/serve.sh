@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# NVIDIA Nemotron-3-Ultra-550B-A55B (BF16) 서빙 (8×B200). AWS Deep Learning Container.
+# Serve NVIDIA Nemotron-3-Ultra-550B-A55B BF16 on 8xB200 using AWS DLC.
 #
-# 플래그 근거는 ../uv/serve.sh 주석을 보세요. 여기서는 컨테이너 특유의 부분만 설명합니다.
+# See ../uv/serve.sh for flag rationale. This file documents container details.
 #
-# 레시피는 docker_image로 vllm/vllm-openai:v0.22.0을 지정합니다(min_vllm_version과 동일).
-# AWS DLC 0.26.0을 쓰는 이유는 uv 경로와 vLLM 버전이 같아 비교가 깔끔하고,
-# flashinfer-jit-cache가 들어 있어 기동 중 JIT 컴파일이 없기 때문입니다.
-# 0.26.0에서 문제가 생기면 IMAGE=vllm/vllm-openai:v0.22.0으로 넘기세요.
+# The recipe specifies vllm/vllm-openai:v0.22.0, matching min_vllm_version.
+# AWS DLC 0.26.0 matches the uv path for equivalent comparisons and includes
+# flashinfer-jit-cache to avoid startup JIT. If 0.26.0 fails, set
+# IMAGE=vllm/vllm-openai:v0.22.0.
 #
-# DeepGEMM은 설치하지 않습니다. BF16 체크포인트라 FP8 블록 스케일 GEMM 경로를
-# 쓰지 않습니다.
+# Do not install DeepGEMM. This BF16 checkpoint does not use the block-scaled
+# FP8 GEMM path.
 #
-# --ipc=host: vLLM 워커가 공유 메모리로 통신합니다.
-# --entrypoint bash: DLC 기본 entrypoint는 sagemaker_entrypoint.sh라 EC2에서
-#   직접 띄울 때는 우회합니다.
+# --ipc=host: vLLM workers communicate through shared memory.
+# --entrypoint bash: bypass the DLC's sagemaker_entrypoint.sh when running
+#   directly on EC2.
 
 set -euo pipefail
 

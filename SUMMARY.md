@@ -1,14 +1,14 @@
 # 전체 요약
 
 9개 체크포인트 전부 기동, 검증, 벤치마크를 마쳤습니다. 성능 수치와 핵심 발견은
-[README](README.md)에 있고 `python3 -m runner overview`로 재생성합니다.
+[README](README_ko.md)에 있고 `python3 -m runner overview`로 재생성합니다.
 
 이 문서는 모델별 검증 범위, 실행 중 확인한 문제, `runner` 패키지 구조와 추가 검토 항목을
 정리합니다.
 
 ## 모델별 상태
 
-weights와 KV 캐시 실측값은 [README](README.md)의 비교표에 있습니다.
+weights와 KV 캐시 실측값은 [README](README_ko.md)의 비교표에 있습니다.
 
 | 모델 | uv | Docker | 벤치마크 | benchmark.md |
 |---|---|---|---|---|
@@ -69,7 +69,7 @@ A.X-K2는 upstream vLLM에 없는 모델이라 SKT 포크의 지원분을 0.26.0
 
 ## 운용 자동화
 
-CLI 사용법은 [README](README.md#시작하기)에 있습니다. 모듈 구성은 다음과 같습니다.
+CLI 사용법은 [README](README_ko.md#시작하기)에 있습니다. 모듈 구성은 다음과 같습니다.
 
 | 모듈 | 역할 |
 |---|---|

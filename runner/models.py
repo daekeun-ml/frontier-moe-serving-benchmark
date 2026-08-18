@@ -94,8 +94,8 @@ _MODELS: tuple[Model, ...] = (
         "inkling-nvfp4",
         WEIGHTS_ROOT / "Inkling-NVFP4",
         "NVFP4 group 16 (modelopt)",
-        # 별도 repo인 BF16 원본(thinkingmachines/Inkling)은 1773.9 GiB로
-        # 8xB200 1432.5 GiB에 들어가지 않습니다.
+        # The BF16 source checkpoint in thinkingmachines/Inkling is 1773.9 GiB
+        # and does not fit in the 1432.5 GiB available on 8xB200.
         "thinkingmachines/Inkling-NVFP4",
     ),
     Model(
@@ -111,7 +111,7 @@ _MODELS: tuple[Model, ...] = (
         WEIGHTS_ROOT / "A.X-K2",
         "FP8 e4m3 block [128,128] (native FP8 학습)",
         "skt/A.X-K2",
-        # config의 num_nextn_predict_layers=0. MTP 경로가 없습니다.
+        # The config sets num_nextn_predict_layers=0, so there is no MTP path.
         spec_switch=None,
     ),
     Model(

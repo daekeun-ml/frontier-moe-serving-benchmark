@@ -1,11 +1,12 @@
-"""NVIDIA Nemotron-3-Ultra-550B (BF16) vLLM 서버용 OpenAI 호환 클라이언트 예제.
+"""OpenAI-compatible client example for the Nemotron-3-Ultra-550B vLLM server.
 
-먼저 uv/serve.sh 또는 docker/serve.sh로 서버를 띄운 뒤 실행:
+Start the server with uv/serve.sh or docker/serve.sh, then run:
     uv run --with openai python3 client_example.py
 
-Nemotron-3-Ultra는 hybrid Transformer-Mamba MoE입니다. 서버에는 레시피가 지정한
---reasoning-parser nemotron_v3와 --tool-call-parser qwen3_coder가 붙어 있습니다
-(Nemotron 전용 tool 파서가 없어 qwen3_coder를 재사용합니다).
+Nemotron-3-Ultra is a hybrid Transformer-Mamba MoE. The server uses the
+recipe-specified --reasoning-parser nemotron_v3 and --tool-call-parser
+qwen3_coder. qwen3_coder is reused because no Nemotron-specific tool parser is
+available.
 """
 
 from openai import OpenAI
@@ -32,14 +33,14 @@ def run(label: str, question: str, max_tokens: int = 4096, **extra_body: object)
 
 
 if __name__ == "__main__":
-    # 실측 31 토큰. 다른 모델(2~9 토큰)보다 기본 응답이 조금 깁니다.
+    # Measured at 31 tokens, longer than the two-to-nine-token defaults elsewhere.
     run("default", "17 * 19는 얼마야? 최종 정수만 답해.")
 
     run("hard", "소수가 무한히 많다는 것을 증명해봐.", max_tokens=2000)
 
-    # Tool calling — 실측 통과.
-    # 참고: 도시명을 "Seoul"로 영문 변환해서 넘기는 경우가 있었습니다(모델 판단).
-    # 한국어 인자를 그대로 받아야 하면 스키마 description에 명시하세요.
+    # Tool calling passed validation.
+    # The model sometimes translated the city name to "Seoul" before passing it.
+    # State the requirement in the schema description if arguments must remain Korean.
     tools = [
         {
             "type": "function",

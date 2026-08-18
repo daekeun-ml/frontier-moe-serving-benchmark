@@ -1,52 +1,52 @@
 #!/usr/bin/env bash
-# Inkling-NVFP4 서빙 (8×B200 183 GiB, NVLink 풀메시). uv 네이티브.
+# Serve Inkling-NVFP4 on 8xB200 183 GiB with full-mesh NVLink. Native uv path.
 #
-# 근거: vLLM 공식 레시피 원본 YAML
+# Source: official vLLM recipe YAML.
 #   https://github.com/vllm-project/recipes/blob/main/models/thinkingmachines/Inkling.yaml
 #   https://recipes.vllm.ai/thinkingmachines/Inkling
 #
-# 모델: 975B total / 41B active (Thinking Machines Lab), 네이티브 멀티모달
-#       (text/image/audio in, text out), 1M 컨텍스트,
+# Model: 975B total / 41B active (Thinking Machines Lab), natively multimodal
+#       with text/image/audio input and text output, 1M context,
 #       relative attention + short convolution + shared expert sinks.
 #
-# ⚠️ NVFP4 체크포인트를 쓰는 이유: BF16 원본(thinkingmachines/Inkling)은
-#    1773.9 GiB로 B200 8장 예산(1432 GiB)을 넘어 단일 노드에 안 들어갑니다.
-#    레시피의 기본 model_id 자체가 thinkingmachines/Inkling-NVFP4(551.3 GiB)이므로
-#    이것이 우회가 아니라 정석 경로입니다. vram_minimum_gb = 651.
-#    NVFP4는 routed MoE expert matmul만 4-bit(group size 16)이고 attention, norm,
-#    sconv, shared expert, router, embedding, layer 0~1 dense MLP는 BF16입니다.
-#    Blackwell은 FP4 텐서 코어가 네이티브라 이 체크포인트에 유리합니다
-#    (Hopper에서는 MoE 커널이 BF16으로 on-the-fly 역양자화합니다).
+# Why use NVFP4: the BF16 source checkpoint, thinkingmachines/Inkling, is
+# 1773.9 GiB and exceeds the 1432 GiB budget on 8xB200. The recipe itself
+# defaults to thinkingmachines/Inkling-NVFP4 at 551.3 GiB, so this is the
+# standard path rather than a workaround. vram_minimum_gb is 651. Only routed
+# MoE expert matmuls use 4-bit NVFP4 with group size 16. Attention, norms,
+# short convolution, shared experts, router, embeddings, and dense MLPs in
+# layers 0-1 remain BF16. Blackwell provides native FP4 tensor cores; Hopper
+# dequantizes the MoE kernel to BF16 on the fly.
 #
-# 플래그별 이유 (출처: YAML의 어느 항목에서 왔는지 표시)
+# Flag rationale, with source YAML section:
 #   [base_args]  --trust-remote-code
-#   [base_args]  --tokenizer-mode inkling        Inkling 전용 tokenizer
-#   [base_env]   VLLM_USE_V2_MODEL_RUNNER=1      레시피가 요구하는 실행 경로
+#   [base_args]  --tokenizer-mode inkling        Inkling-specific tokenizer
+#   [base_env]   VLLM_USE_V2_MODEL_RUNNER=1      execution path required by recipe
 #   [variant]    --kernel-config.enable_flashinfer_autotune=False
-#                오토튠을 끕니다. 레시피가 NVFP4 변형에 지정한 값입니다.
+#                Disable autotuning as specified for the NVFP4 variant.
 #   [variant]    FLASH_ATTENTION_CUTE_DSL_CACHE_ENABLED=1
 #   [features]   --tool-call-parser inkling, --enable-auto-tool-choice
 #   [features]   --reasoning-parser inkling
 #
-# MTP 추측 디코딩은 opt-in입니다.
+# MTP speculative decoding is opt-in.
 #
-# ⚠️ draft 토큰 수가 레시피와 다릅니다. 레시피는 Blackwell에 8을 지정하고
-#    (Inkling은 MTP 헤드를 8개 체인으로 달고 있어 이론상 한 스텝에 9토큰),
-#    performance_headline도 "380 tok/s/user with MTP8 (mean acceptance length 4.5)
-#    and 140 tok/s/user without MTP on 4× GB200"입니다. 하지만 vLLM 0.26.0은
-#    이를 거부합니다(실측):
+# The draft count differs from the recipe. The recipe specifies eight on
+# Blackwell. Inkling chains eight MTP heads and can theoretically emit nine
+# tokens per step. Its performance headline says "380 tok/s/user with MTP8
+# (mean acceptance length 4.5) and 140 tok/s/user without MTP on 4x GB200."
+# vLLM 0.26.0 rejects that configuration:
 #      pydantic ValidationError: Inkling MTP currently supports exactly one
 #      speculative token
-#    그래서 기본값을 1로 둡니다. 레시피의 2.7배 주장은 draft 8 기준이므로
-#    draft 1에서는 그만큼 나오지 않습니다(실측 결과는 benchmark.md 참고).
-#    vLLM이 다중 draft를 지원하면 NUM_SPEC_TOKENS=8로 올려 재측정하세요.
+# Therefore the default is one. The recipe's 2.7x claim is based on eight
+# drafts and does not apply to one draft. See benchmark.md for measured results.
+# Rerun with NUM_SPEC_TOKENS=8 when vLLM supports multiple Inkling drafts.
 #
-# 지금까지 실측한 GLM-5.2(draft 5), V4-Pro(draft 2), MiMo(draft 1)에서는
-# 단일 요청 이득 / 동시성 32 손해의 트레이드오프가 일관되게 나타났고,
-# draft가 짧을수록 양쪽이 모두 작아졌습니다. SPEC_DECODING으로 분리해 측정합니다.
+# GLM-5.2 with five drafts, V4-Pro with two, and MiMo with one consistently
+# traded single-request gains for losses at concurrency 32. Both effects shrank
+# with shorter drafts. SPEC_DECODING separates the two configurations here.
 #
-# ⚠️ 레시피에 nightly_required: true가 있습니다. min_vllm_version이 0.26.0이고
-#    우리가 0.26.0 stable이라 먼저 stable로 시도합니다(실측 결과는 README 참고).
+# The recipe declares nightly_required: true, but min_vllm_version is 0.26.0.
+# This path tries stable 0.26.0 first. See the README for measured results.
 
 set -euo pipefail
 
@@ -58,7 +58,7 @@ MAX_MODEL_LEN="${MAX_MODEL_LEN:-131072}"
 MAX_NUM_SEQS="${MAX_NUM_SEQS:-32}"
 TP="${TP:-8}"
 PORT="${PORT:-8000}"
-NUM_SPEC_TOKENS="${NUM_SPEC_TOKENS:-1}"  # vLLM 0.26.0은 Inkling MTP에 1만 허용
+NUM_SPEC_TOKENS="${NUM_SPEC_TOKENS:-1}"  # vLLM 0.26.0 allows one Inkling MTP draft.
 
 SPEC_DECODING="${SPEC_DECODING:-0}"
 BENCH_MODE="${BENCH_MODE:-0}"
@@ -71,9 +71,9 @@ fi
 
 source .venv/bin/activate
 
-# 기동 전 사전 점검 (deep_gemm 부재, flashinfer 버전 불일치 등).
-# 왜: uv sync를 다시 돌리면 소스 빌드한 deep_gemm이 제거되고, 그 상태로
-# 기동하면 FP8 경로가 느린 커널로 조용히 폴백해 벤치마크가 왜곡됩니다.
+# Preflight checks for missing deep_gemm, FlashInfer version mismatches, and
+# related issues. A later uv sync removes source-built deep_gemm; startup would
+# then silently use a slower FP8 kernel and distort benchmarks.
 VENV_PY="$SCRIPT_DIR/.venv/bin/python" NEEDS_DEEPGEMM=1 \
   bash "$SCRIPT_DIR/../../../scripts/preflight.sh" || exit 1
 

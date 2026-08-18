@@ -1,13 +1,16 @@
-"""K-EXAONE 2.0 (NVFP4) vLLM 서버용 OpenAI 호환 클라이언트 예제.
+"""OpenAI-compatible client example for the K-EXAONE 2.0 (NVFP4) vLLM server.
 
-먼저 uv/serve.sh 또는 docker/serve.sh로 서버를 띄운 뒤 실행:
+Start the server with uv/serve.sh or docker/serve.sh, then run:
     uv run --with openai python3 client_example.py
 
-이 모델은 다른 5개와 추론 모드 규약이 다릅니다. 모델 README 권고:
+This model uses different reasoning controls from the other five. The model
+README recommends:
   - temperature=1.0, top_p=0.95
-  - enable_thinking이 기본 True. 비추론 모드는 명시적으로 False로 꺼야 합니다.
-  - preserve_thinking: 이 모델 고유 옵션. 이전 턴의 reasoning_content를 다음
-    턴까지 유지합니다. 에이전트나 장기 실행 작업에는 True를 권합니다.
+  - enable_thinking defaults to True. Set it to False explicitly for
+    non-thinking mode.
+  - preserve_thinking is model-specific. It carries reasoning_content from
+    earlier turns into the next turn and is recommended for agents and
+    long-running tasks.
 """
 
 from openai import OpenAI
@@ -15,7 +18,7 @@ from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="EMPTY")
 MODEL = "k-exaone-2.0-nvfp4"
 
-# README 권고 샘플링
+# Sampling values recommended by the README.
 TEMPERATURE = 1.0
 TOP_P = 0.95
 
@@ -41,13 +44,13 @@ def run(label: str, question: str, max_tokens: int = 4096, **kwargs: object) -> 
 if __name__ == "__main__":
     easy = "17 * 19는 얼마야? 최종 정수만 답해."
 
-    # 기본값이 thinking=True입니다. 다른 모델들과 반대로 끄는 쪽을 명시해야 합니다.
+    # Thinking defaults to True; unlike other models, disabling it is explicit.
     run("thinking (기본값)", easy)
     run("non-think", easy, enable_thinking=False)
 
     run("한국어 장문", "소수가 무한히 많다는 것을 증명해봐.", max_tokens=2000)
 
-    # preserve_thinking: 이 모델 고유. 멀티턴에서 이전 추론을 유지합니다.
+    # preserve_thinking is model-specific and retains reasoning across turns.
     print("\n=== preserve_thinking 멀티턴 ===")
     history = [{"role": "user", "content": "1부터 10까지 합은?"}]
     resp = client.chat.completions.create(
@@ -60,8 +63,8 @@ if __name__ == "__main__":
     )
     first = resp.choices[0].message
     print("1턴:", (first.content or "")[:120])
-    # 어시스턴트 응답을 히스토리에 넣을 때 reasoning_content도 함께 보내면
-    # 다음 턴이 이전 추론을 이어받습니다(preserve_thinking=True의 의도).
+    # Include reasoning_content when adding the assistant response to history
+    # so the next turn can continue the prior reasoning.
     entry: dict = {"role": "assistant", "content": first.content or ""}
     if getattr(first, "reasoning_content", None):
         entry["reasoning_content"] = first.reasoning_content

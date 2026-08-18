@@ -1,20 +1,22 @@
-"""A.X K2 (FP8) vLLM 서버용 OpenAI 호환 클라이언트 예제.
+"""OpenAI-compatible client example for the A.X K2 (FP8) vLLM server.
 
-먼저 uv/serve.sh로 서버를 띄운 뒤 실행:
+Start the server with uv/serve.sh, then run:
     uv run --with openai python3 client_example.py
 
-thinking 모드가 요청 단위로 갈립니다. 모델 카드 기준:
-  - chat_template_kwargs의 enable_thinking으로 per-call 선택
-  - 서버가 --reasoning-parser deepseek_v3로 떠 있으면 추론 흔적이
-    reasoning_content 필드로 분리되어 옵니다
-  - </think>는 특별 토큰이 아니라 일반 토큰이라 디코딩 후에도 남습니다
+Thinking mode is selected per request. According to the model card:
+  - Set enable_thinking in chat_template_kwargs for each call.
+  - When the server uses --reasoning-parser deepseek_v3, reasoning traces are
+    returned separately in the reasoning_content field.
+  - </think> is an ordinary token rather than a special token, so it remains
+    after decoding.
 
-⚠️ 실측(2026-08-10, vLLM 0.26.0): enable_thinking은 프롬프트에 확실히 반영되지만
-   (같은 질문에 129 → 318 토큰) reasoning_content가 항상 채워지지는 않습니다.
-   chat template이 프롬프트 끝에 <think>를 미리 붙이는 구조라서, 모델이 추론을
-   쓰고 </think>로 닫으면 분리되고 바로 답변부터 쓰면 분리되지 않습니다
-   (파서 자체는 </think>가 있으면 정상 분리합니다. 직접 확인).
-   그래서 reasoning_content가 없을 때도 동작하도록 짜는 편이 안전합니다.
+Measured on 2026-08-10 with vLLM 0.26.0: enable_thinking clearly changes the
+prompt (129 versus 318 tokens for the same question), but reasoning_content is
+not always populated. The chat template appends <think> to the prompt. Output
+is separated when the model emits reasoning and closes it with </think>, but
+not when the model starts with the answer. The parser itself correctly splits
+output that contains </think>. Clients should therefore also handle a missing
+reasoning_content field.
 """
 
 from openai import OpenAI
@@ -22,7 +24,7 @@ from openai import OpenAI
 client = OpenAI(base_url="http://localhost:8000/v1", api_key="EMPTY")
 MODEL = "ax-k2-fp8"
 
-# generation_config.json의 값
+# Values from generation_config.json.
 TEMPERATURE = 0.6
 TOP_P = 0.95
 
@@ -39,9 +41,9 @@ def run(label: str, question: str, max_tokens: int = 4096, **kwargs: object) -> 
     )
     msg = resp.choices[0].message
     content = msg.content or ""
-    # deepseek_v3 파서가 추론 흔적을 별도 필드로 넘깁니다.
+    # The deepseek_v3 parser returns reasoning traces in a separate field.
     reasoning = getattr(msg, "reasoning_content", None)
-    # 파서가 분리하지 못한 경우 </think>가 content에 남습니다(모듈 docstring 참고).
+    # If parsing fails, </think> remains in content; see the module docstring.
     if not reasoning and "</think>" in content:
         reasoning, content = content.split("</think>", 1)
         content = content.lstrip("\n")
@@ -51,7 +53,7 @@ def run(label: str, question: str, max_tokens: int = 4096, **kwargs: object) -> 
     print(f"[토큰] prompt={resp.usage.prompt_tokens} completion={resp.usage.completion_tokens}")
 
 
-# 1) 비추론 모드: 짧고 빠른 응답
+# 1) Non-thinking mode: short, fast responses.
 run(
     "non-thinking",
     "대한민국의 수도는?",
@@ -59,14 +61,14 @@ run(
     extra_body={"chat_template_kwargs": {"enable_thinking": False}},
 )
 
-# 2) 추론 모드: 다단계 문제
+# 2) Thinking mode: multi-step problems.
 run(
     "thinking",
     "17 x 19를 계산하고 검산 과정을 보여줘.",
     extra_body={"chat_template_kwargs": {"enable_thinking": True}},
 )
 
-# 3) tool calling (서버가 --tool-call-parser hermes로 떠 있어야 합니다)
+# 3) Tool calling (the server must use --tool-call-parser hermes).
 print("\n=== tool calling ===")
 tools = [
     {

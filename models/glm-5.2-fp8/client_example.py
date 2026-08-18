@@ -1,11 +1,11 @@
-"""GLM-5.2-FP8 vLLM 서버용 OpenAI 호환 클라이언트 예제.
+"""OpenAI-compatible client example for the GLM-5.2-FP8 vLLM server.
 
-먼저 uv/serve.sh 또는 docker/serve.sh로 서버를 띄운 뒤 실행:
+Start the server with uv/serve.sh or docker/serve.sh, then run:
     uv run --with openai python3 client_example.py
 
-GLM-5.2의 추론 모드는 DeepSeek-V4와 같은 reasoning_effort 방식이지만,
-비활성화 스위치 이름이 다릅니다(enable_thinking). thinking이 기본 on이고
-effort는 명시하지 않으면 max로 해석됩니다.
+GLM-5.2 uses reasoning_effort like DeepSeek-V4, but its disable switch is named
+enable_thinking. Thinking is enabled by default, and an omitted effort is
+interpreted as max.
 """
 
 from openai import OpenAI
@@ -31,14 +31,14 @@ def run(label: str, **extra_body: object) -> None:
 
 
 if __name__ == "__main__":
-    # Non-think — CoT 없이 바로 답합니다. 실측 3 토큰.
+    # Non-think: answer directly without chain of thought, measured at three tokens.
     run("non-think", chat_template_kwargs={"enable_thinking": False})
 
-    # Think High — 깊이와 지연의 균형. 실측 69 토큰.
+    # Think High: balances reasoning depth and latency, measured at 69 tokens.
     run("think-high", chat_template_kwargs={"reasoning_effort": "high"})
 
-    # Think Max — reasoning_effort를 생략하면 기본값이 max입니다.
-    # 토큰을 가장 많이 쓰므로 max_tokens를 넉넉히 두세요.
+    # Think Max is the default when reasoning_effort is omitted.
+    # It uses the most tokens, so leave sufficient max_tokens headroom.
     # run("think-max")
 
     # Tool calling

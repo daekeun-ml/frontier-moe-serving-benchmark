@@ -39,12 +39,37 @@ CALIBRATION = Path(__file__).parent / "calibration.json"
 # low, which is the size of error to expect from the unmeasured rows.
 GPUS: dict[str, tuple[float, str, bool]] = {
     #                usable GiB   label                     measured
+    "l40s":         (44.8,       "L40S 48GB",               False),
     "rtx6000pro":   (97.5,       "RTX 6000 Pro Blackwell",  True),
     "a100":         (79.7,       "A100 80GB",               False),
     "h100":         (79.3,       "H100 80GB",               False),
     "h200":         (139.9,      "H200 141GB",              False),
     "b200":         (178.34,     "B200",                    True),
     "b300":         (286.9,      "B300",                    False),
+}
+
+# Available GPU counts on one EC2 instance, ordered from smallest to largest.
+# G6e has no 2-GPU size; G7e has distinct 2-GPU and 4-GPU sizes.
+AWS_INSTANCES: dict[str, tuple[tuple[int, str], ...]] = {
+    "l40s": (
+        (1, "g6e.xlarge"),
+        (4, "g6e.12xlarge"),
+        (8, "g6e.48xlarge"),
+    ),
+    "rtx6000pro": (
+        (1, "g7e.2xlarge"),
+        (2, "g7e.12xlarge"),
+        (4, "g7e.24xlarge"),
+        (8, "g7e.48xlarge"),
+    ),
+    "a100": ((8, "p4de.24xlarge"),),
+    "h100": (
+        (1, "p5.4xlarge"),
+        (8, "p5.48xlarge"),
+    ),
+    "h200": ((8, "p5e.48xlarge"),),
+    "b200": ((8, "p6-b200.48xlarge"),),
+    "b300": ((8, "p6-b300.48xlarge"),),
 }
 DEFAULT_GPU = "b200"
 DEFAULT_COUNT = 8
@@ -258,6 +283,16 @@ def _min_gpu_range(
             _min_gpus(weights_gib, per_gpu, util, OVERHEAD_MAX))
 
 
+def _aws_instance(gpu: str, low: int | None, high: int | None) -> str:
+    """Smallest EC2 size that satisfies the conservative GPU-count estimate."""
+    if low is None or high is None:
+        return "-"
+    for gpu_count, instance_type in AWS_INSTANCES[gpu]:
+        if gpu_count >= high:
+            return f"{instance_type} ({gpu_count} GPU)"
+    return "-"
+
+
 def _w(text: str) -> int:
     """Display width, counting Hangul/CJK as two columns."""
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
@@ -300,7 +335,13 @@ def fit_table(
     # KV is shown at the GPU count it was measured at, so nothing is
     # extrapolated across TP sizes.
     kv_n = kv.tp or MAX_PER_NODE
-    cols = [("GPU", 24, False), ("per GPU", 9, True), ("min", 7, True), ("free", 9, True)]
+    cols = [
+        ("GPU", 24, False),
+        ("per GPU", 9, True),
+        ("min", 7, True),
+        ("  AWS EC2 instance", 30, False),
+        ("free", 9, True),
+    ]
     if kv.bytes_per_token:
         cols += [(f"KV @{kv_n}", 12, True), ("concurrent", 12, True)]
     else:
@@ -309,10 +350,11 @@ def fit_table(
 
     rows = []
     fits_anywhere = False
-    for per_gpu, label, measured in GPUS.values():
+    for gpu, (per_gpu, label, measured) in GPUS.items():
         lo, hi = _min_gpu_range(w, per_gpu, eff_util, kv.overhead_gib)
         n = lo  # the optimistic end is what decides whether it fits at all
         name = label if measured else label + " *"
+        aws_instance = "  " + _aws_instance(gpu, lo, hi)
         # Per-GPU headroom is what bounds KV: under TP the cache is sharded,
         # not replicated, and vLLM reports both KV memory and token count per
         # rank. Multiplying by the GPU count would overstate it n-fold.
@@ -331,14 +373,25 @@ def fit_table(
             # min column used. Sign comes from the value, not a literal "-".
             oh_lo = overhead if kv.overhead_gib is not None else OVERHEAD_MIN
             short = w - MAX_PER_NODE * (per_gpu * eff_util - oh_lo)
-            cells = [name, f"{per_gpu:.1f}", f">{MAX_PER_NODE}", f"{-short:,.0f}"]
+            cells = [
+                name,
+                f"{per_gpu:.1f}",
+                f">{MAX_PER_NODE}",
+                aws_instance,
+                f"{-short:,.0f}",
+            ]
             cells += ["-", "-"] if kv.bytes_per_token else ["-"]
             cells += ["  NO"]
         else:
             fits_anywhere = True
             oh = overhead if kv.overhead_gib is not None else OVERHEAD_MIN
-            cells = [name, f"{per_gpu:.1f}", count,
-                     f"{(per_gpu * eff_util - oh - w / n) * n:+,.0f}"]
+            cells = [
+                name,
+                f"{per_gpu:.1f}",
+                count,
+                aws_instance,
+                f"{(per_gpu * eff_util - oh - w / n) * n:+,.0f}",
+            ]
             if kv.bytes_per_token:
                 if n > kv_gpus or full <= 0:
                     cells += ["-", "-"]
@@ -362,6 +415,8 @@ def fit_table(
         oh_note = f"overhead {OVERHEAD_MIN}-{OVERHEAD_MAX} GiB/GPU (measured band)"
     out.append(f"basis    util {eff_util}, {oh_note}, max {MAX_PER_NODE} GPUs per node")
     out.append("         * is spec-derived; B200 and RTX 6000 Pro are measured")
+    out.append("         AWS EC2 = smallest listed instance for the conservative min count")
+    out.append("                   (availability varies by Region)")
     out.append("         min = fewest GPUs holding the weights, a range means the")
     out.append("               overhead band straddles a card. free is at the low end")
     out.append("         overhead is mostly from TP8; the one TP2 datapoint came out at 4.3")

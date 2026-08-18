@@ -1,12 +1,12 @@
-"""MiMo-V2.5-Pro vLLM 서버용 OpenAI 호환 클라이언트 예제.
+"""OpenAI-compatible client example for the MiMo-V2.5-Pro vLLM server.
 
-먼저 uv/serve.sh 또는 docker/serve.sh로 서버를 띄운 뒤 실행:
+Start the server with uv/serve.sh or docker/serve.sh, then run:
     uv run --with openai python3 client_example.py
 
-MiMo는 추론 모드를 chat_template_kwargs의 enable_thinking으로 켭니다
-(레시피 문서: "Set enable_thinking: false (or omit the kwargs) to disable
-thinking mode"). GLM-5.2는 기본이 켜짐이고 enable_thinking으로 끄는 방식인데,
-MiMo는 반대로 명시해야 켜집니다.
+MiMo enables reasoning through enable_thinking in chat_template_kwargs. The
+recipe says: "Set enable_thinking: false (or omit the kwargs) to disable
+thinking mode." GLM-5.2 enables thinking by default and uses enable_thinking to
+turn it off; MiMo requires the flag to turn it on.
 """
 
 from openai import OpenAI
@@ -33,11 +33,11 @@ def run(label: str, question: str, max_tokens: int = 4096, **extra_body: object)
 if __name__ == "__main__":
     easy = "17 * 19는 얼마야? 최종 정수만 답해."
 
-    # Non-think — kwargs를 생략하면 thinking이 꺼집니다. 실측 9 토큰.
+    # Non-think: omitting kwargs disables thinking, measured at nine tokens.
     run("non-think", easy)
 
-    # Thinking — 실측: 쉬운 문제는 17 토큰으로 짧게 끝내고,
-    # 어려운 문제에서는 수백 토큰을 씁니다(아래 예시는 776 토큰).
+    # Thinking used 17 tokens for the easy question and hundreds for harder
+    # problems; the example below measured 776 tokens.
     run("thinking (easy)", easy, chat_template_kwargs={"enable_thinking": True})
     run(
         "thinking (hard)",

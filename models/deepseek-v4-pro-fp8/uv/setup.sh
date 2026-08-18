@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# DeepSeek-V4-Pro uv 서빙 환경 구성. 실제 작업은 공통 스크립트가 합니다.
+# Build the DeepSeek-V4-Pro uv serving environment through the shared script.
 #
-# 버전 pin(vllm 0.26.0, flashinfer-jit-cache 0.6.14, CUDA runtime override)은
-# 이 디렉터리의 pyproject.toml에 있고, 우회 5가지는 모델 무관이라
-# scripts/setup-uv-env.sh에 있습니다.
+# Version pins (vLLM 0.26.0, flashinfer-jit-cache 0.6.14, and the CUDA runtime
+# override) live in this directory's pyproject.toml. The five model-independent
+# workarounds live in scripts/setup-uv-env.sh.
 
 set -euo pipefail
 

@@ -1,48 +1,47 @@
 #!/usr/bin/env bash
-# NVIDIA Nemotron-3-Ultra-550B-A55B (BF16) 서빙 (8×B200). uv 네이티브.
+# Serve NVIDIA Nemotron-3-Ultra-550B-A55B BF16 on 8xB200. Native uv path.
 #
-# 근거: vLLM 공식 레시피 원본 YAML
+# Source: official vLLM recipe YAML.
 #   https://github.com/vllm-project/recipes/blob/main/models/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16.yaml
 #   https://recipes.vllm.ai/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16
 #
-# 모델: 550B total / 55B active, **hybrid Transformer-Mamba MoE**, 262144 컨텍스트.
-#       지금까지 검증한 모델 중 유일하게 Mamba(SSM) 레이어를 섞은 구조입니다.
+# Model: 550B total / 55B active, hybrid Transformer-Mamba MoE, 262144 context.
+#       It is the only validated model here that mixes in Mamba/SSM layers.
 #
-# 이 저장소의 다른 모델과 다른 점 두 가지:
-#   1) 레시피에 hardware: b200: verified 가 있습니다. B200이 공식 검증된 유일한
-#      모델입니다(다른 모델들은 H200/B300/MI355X만 verified).
-#   2) BF16 체크포인트입니다(1044.1 GiB). vram_minimum_gb = 1320으로 B200 8장
-#      (1432 GiB)에 들어가지만 여유가 크지 않습니다. 레시피가 --max-num-seqs 16과
-#      util 0.90을 쓰는 이유가 이것으로 보입니다.
-#      더 작게 돌리려면 NVFP4 변형(vram_minimum_gb 330)이 있습니다:
-#      MODEL_DIR을 NVIDIA-Nemotron-3-Ultra-550B-A55B-NVFP4로 바꾸면 됩니다.
+# Two differences from other models in this repository:
+#   1) The recipe declares hardware: b200: verified. This is the only model
+#      officially verified on B200; others list only H200/B300/MI355X.
+#   2) This is a 1044.1 GiB BF16 checkpoint. vram_minimum_gb is 1320, so it fits
+#      in 1432 GiB on 8xB200 but leaves limited headroom. This likely explains
+#      the recipe's --max-num-seqs 16 and utilization 0.90. For a smaller
+#      footprint, set MODEL_DIR to the NVFP4 variant with vram_minimum_gb 330.
 #
-# 플래그별 이유 (출처: YAML의 어느 항목에서 왔는지 표시)
+# Flag rationale, with source YAML section:
 #   [base_args]  --trust-remote-code
 #   [base_args]  --kv-cache-dtype fp8
-#   [base_args]  --max-num-seqs 16              BF16 가중치가 커서 KV 예산이 빠듯합니다
-#   [base_args]  --max-model-len 262144         모델의 네이티브 컨텍스트
+#   [base_args]  --max-num-seqs 16              large BF16 weights constrain KV budget
+#   [base_args]  --max-model-len 262144         native model context
 #   [base_args]  --gpu-memory-utilization 0.90
 #   [base_args]  --max-num-batched-tokens 32768
-#   [base_args]  --enable-flashinfer-autotune   레시피가 명시적으로 켭니다
-#                (Inkling은 반대로 끕니다 — 모델마다 다릅니다)
+#   [base_args]  --enable-flashinfer-autotune   explicitly enabled by recipe
+#                (Inkling disables it; the choice is model-specific)
 #   [base_args]  --async-scheduling
-#   [base_args]  --mamba-backend triton         Mamba 레이어 커널 선택
+#   [base_args]  --mamba-backend triton         select the Mamba layer kernel
 #   [base_args]  --mamba-ssm-cache-dtype float32
-#                SSM 상태를 FP32로 유지합니다. KV 캐시는 fp8인데 SSM 상태만 FP32인
-#                이유는 recurrent state가 정밀도에 민감하기 때문으로 보입니다.
+#                Keep SSM state in FP32. KV is FP8, but recurrent state appears
+#                more sensitive to precision.
 #   [base_env]   VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1
-#                CUDA 그래프 메모리를 추정으로 잡습니다. 여유가 적을 때 프로파일링
-#                단계에서 OOM이 나는 것을 피하는 용도입니다.
-#   [features]   --tool-call-parser qwen3_coder  Nemotron 전용 파서가 없어 qwen3_coder를
-#                재사용합니다(레시피가 지정한 값입니다).
+#                Estimate CUDA graph memory to avoid OOM during profiling when
+#                headroom is limited.
+#   [features]   --tool-call-parser qwen3_coder  reuse qwen3_coder because no
+#                Nemotron-specific parser exists; this is the recipe value
 #   [features]   --reasoning-parser nemotron_v3
 #
-# MTP 추측 디코딩은 draft 5 토큰입니다. 특이하게 이 레시피는 opt_in_features가
-# 비어 있어서 spec_decoding이 opt-in이 아닙니다(launch 예시에도 포함되어 있습니다).
-# 다만 지금까지 실측에서 추측 디코딩은 동시성이 오르면 손해였으므로
-# (models/glm-5.2-fp8/benchmark.md) 여기서도 SPEC_DECODING으로 분리해 양쪽을 측정합니다.
-# 기본값은 레시피를 따라 켬(1)입니다.
+# MTP drafts five tokens. Unusually, opt_in_features is empty, so spec_decoding
+# is not opt-in and appears in the launch example. Measurements elsewhere show
+# speculative decoding loses throughput as concurrency rises, so
+# SPEC_DECODING still separates both modes. The default follows the recipe and
+# remains enabled.
 
 set -euo pipefail
 
@@ -58,7 +57,7 @@ PORT="${PORT:-8000}"
 GPU_UTIL="${GPU_UTIL:-0.90}"
 NUM_SPEC_TOKENS="${NUM_SPEC_TOKENS:-5}"
 
-# 레시피가 spec_decoding을 opt-in으로 두지 않으므로 기본값이 1입니다.
+# Default to 1 because the recipe does not make spec_decoding opt-in.
 SPEC_DECODING="${SPEC_DECODING:-1}"
 BENCH_MODE="${BENCH_MODE:-0}"
 
@@ -70,9 +69,8 @@ fi
 
 source .venv/bin/activate
 
-# 기동 전 사전 점검 (deep_gemm 부재, flashinfer 버전 불일치 등).
-# 왜: uv sync를 다시 돌리면 소스 빌드한 deep_gemm이 제거되고, 그 상태로
-# 기동하면 FP8 경로가 느린 커널로 조용히 폴백해 벤치마크가 왜곡됩니다.
+# Preflight checks for missing deep_gemm, FlashInfer version mismatches, and
+# related issues. DeepGEMM is not required for this BF16 checkpoint.
 VENV_PY="$SCRIPT_DIR/.venv/bin/python" NEEDS_DEEPGEMM=0 \
   bash "$SCRIPT_DIR/../../../scripts/preflight.sh" || exit 1
 

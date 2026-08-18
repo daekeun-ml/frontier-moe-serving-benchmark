@@ -1,14 +1,14 @@
 """CLI: python -m runner <command>
 
-  list                              모델 레지스트리 출력
-  preflight <model>                 환경 점검만
-  verify <model> [--mode uv|docker] 기동 + 정답 검증
-  bench <model> [--spec on|off]     기동 + 벤치마크
-  summary <result-dir>              결과 표 출력
-  compare <dir-a> <dir-b>           두 런 비교
-  overview                          모델 간 비교표
-  estimate [repo]                   HBM 적합성 판정 (인수 없으면 대화형)
-  run-all [models...]               전체 파이프라인
+  list                              Print the model registry
+  preflight <model>                 Check the environment only
+  verify <model> [--mode uv|docker] Start and validate correctness
+  bench <model> [--spec on|off]     Start and benchmark
+  summary <result-dir>              Print a result table
+  compare <dir-a> <dir-b>           Compare two runs
+  overview                          Print the cross-model table
+  estimate [repo]                   Check HBM fit (interactive without a repo)
+  run-all [models...]               Run the complete pipeline
 """
 
 from __future__ import annotations

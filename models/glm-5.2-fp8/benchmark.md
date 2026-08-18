@@ -7,7 +7,7 @@
 > 체감 속도는 TPOT로 읽어야 합니다.
 
 B200 ×8 (183 GiB, NVLink 풀메시), TP=8, FP8 KV 캐시(`fp8_e4m3`), `max-model-len 131072`,
-`max-num-seqs 32` 구성에서 실측한 결과입니다. 서빙 구성은 [README.md](../../README.md)를 참고하세요.
+`max-num-seqs 32` 구성에서 실측한 결과입니다. 서빙 구성은 [README_ko.md](../../README_ko.md)를 참고하세요.
 
 측정 일자 2026-08-09(재측정), vLLM 0.26.0, uv 네이티브 경로. `--no-enable-prefix-caching`으로
 서버를 띄워 측정했습니다(prefix caching이 켜져 있으면 random 데이터셋이 공유하는 앞부분이
@@ -193,5 +193,5 @@ python3 -m runner compare models/glm-5.2-fp8/bench-results-spec-off \
 ## 참고 링크
 
 - [vLLM GLM-5.2 recipe](https://recipes.vllm.ai/zai-org/GLM-5.2): 권장 구성 원문
-- [README.md](../../README.md): 서빙 구성과 실행 방법
+- [README_ko.md](../../README_ko.md): 서빙 구성과 실행 방법
 - [runner/bench.py](../../runner/bench.py), [runner/results.py](../../runner/results.py): 재현 코드

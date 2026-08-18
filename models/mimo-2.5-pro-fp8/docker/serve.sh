@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# MiMo-V2.5-Pro 서빙 (8×B200). AWS Deep Learning Container.
+# Serve MiMo-V2.5-Pro on 8xB200 using AWS Deep Learning Container.
 #
-# 플래그 근거는 ../uv/serve.sh 주석을 보세요(레시피 YAML의 어느 항목에서 왔는지
-# 표시해 두었습니다). 여기서는 컨테이너 특유의 부분만 설명합니다.
+# See ../uv/serve.sh for flag rationale and source YAML sections. This file
+# documents only container-specific behavior.
 #
-# 이미지 선택: 레시피는 vllm/vllm-openai:mimov25-cu129를 권하지만, 그 문구는
-# min_vllm_version 0.21.0 시점 기준입니다. AWS DLC 0.26.0을 쓰는 이유는
-# uv 경로와 vLLM 버전이 같아 두 경로를 같은 조건으로 비교할 수 있고,
-# flashinfer-jit-cache가 들어 있어 기동 중 JIT 컴파일이 없기 때문입니다.
-# 0.26.0에서 MiMoV2ForCausalLM이 동작하지 않으면 IMAGE=vllm/vllm-openai:mimov25-cu129로
-# 넘겨서 레시피 이미지를 쓰세요.
+# Image choice: the recipe recommends vllm/vllm-openai:mimov25-cu129, but that
+# statement corresponds to min_vllm_version 0.21.0. AWS DLC 0.26.0 matches the
+# uv path for equivalent comparisons and includes flashinfer-jit-cache to avoid
+# startup JIT. If MiMoV2ForCausalLM fails on 0.26.0, set
+# IMAGE=vllm/vllm-openai:mimov25-cu129 to use the recipe image.
 #
-# DeepGEMM: MiMo는 블록 스케일 FP8이라 FP8 성능에 DeepGEMM이 쓰이지만,
-# V4-Pro처럼 특정 MoE 백엔드를 강제하지 않으므로 기본은 미설치로 둡니다
-# (컨테이너 안 빌드는 매번 약 2분이 들고 컨테이너를 지우면 사라집니다).
-# 켜려면 WITH_DEEPGEMM=1. 그 경우 필요한 우회 3가지는 V4-Pro와 동일합니다
-# (헤더 48개 보충, libnvrtc.so, VLLM_DOCKER_BUILD_CONTEXT=1).
+# DeepGEMM: MiMo uses block-scaled FP8, so DeepGEMM improves FP8 performance.
+# Unlike V4-Pro, it does not force a specific MoE backend, so the build is off
+# by default. Building inside the container takes about two minutes and
+# disappears with the container. Set WITH_DEEPGEMM=1 to enable it. The required
+# workarounds match V4-Pro: add 48 headers, link libnvrtc.so, and set
+# VLLM_DOCKER_BUILD_CONTEXT=1.
 #
-# --ipc=host: vLLM 워커가 공유 메모리로 통신합니다. 없으면 기본 64 MB 제한에
-#   걸려 기동 중 멈춥니다.
-# --entrypoint bash: DLC 기본 entrypoint는 sagemaker_entrypoint.sh라 EC2에서
-#   직접 띄울 때는 우회합니다.
+# --ipc=host: vLLM workers communicate through shared memory. Without it, the
+#   default 64 MB limit stalls startup.
+# --entrypoint bash: bypass the DLC's sagemaker_entrypoint.sh when running
+#   directly on EC2.
 
 set -euo pipefail
 
