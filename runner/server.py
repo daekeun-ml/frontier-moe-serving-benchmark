@@ -37,6 +37,8 @@ class ServerHandle:
     kv_cache_size: int | None
     vllm_version: str | None
     env: dict[str, str] = field(default_factory=dict)
+    bench_command: tuple[str, ...] = ()
+    runtime_meta: dict = field(default_factory=dict)
 
     @property
     def base_url(self) -> str:
@@ -52,6 +54,7 @@ class ServerHandle:
             "vllm_version": self.vllm_version,
             "serve_env": self.env,
             "server_log": self.log_path.name,
+            **self.runtime_meta,
         }
 
 

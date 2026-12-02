@@ -1,19 +1,14 @@
 # Ring-2.6-1T-FP8 서빙 벤치마크
 
-> **요약**: 1T / 50B active thinking 전용 모델이고, throughput은 이 저장소에서 가장
-> 낮지만(S3 c=32에서 649.94 tok/s) TTFT 변동은 가장 작습니다. 레시피에
-> `spec_decoding` 항목이 없어 MTP를 켤 대상이 없으므로 단일 구성으로만 측정했습니다.
-> 주의할 점은 parser가 없다는 것입니다. `<think>` 태그가 `content`에 그대로 들어오고
-> tool calling도 지원되지 않습니다.
+8월 vLLM 0.26.0에서는 추측 디코딩을 끄고 동시 요청 32개에서 649.94 tok/s를 기록했습니다. 12월 vLLM 0.34.0에서는 `ling3` 파서로 추론 출력과 도구 호출을 확인했습니다. [12월 응답](bench-results-current-spec-off/smoke.json)
 
 B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `max-model-len 131072`, `max-num-seqs 32`
-구성에서 실측했습니다. 서빙 구성과 플래그 근거는 [uv/serve.sh](uv/serve.sh)에
+설정으로 측정했습니다. 서빙 구성과 플래그 근거는 [uv/serve.sh](uv/serve.sh)에
 적어두었습니다.
 
 측정 일자 2026-08-09(재측정), vLLM 0.26.0, uv 네이티브 경로, `--no-enable-prefix-caching`.
 
-**추측 디코딩 비교가 없습니다.** 레시피에 `spec_decoding` 항목이 아예 없어(다른 네 모델은
-모두 MTP를 제공) 켜고 끌 대상이 없습니다. 이 모델만 단일 구성으로 측정했습니다.
+8월 레시피에 MTP 설정이 없어 한 구성만 측정했습니다.
 
 용어(TTFT / TPOT / ITL / E2EL / p50, p95, p99)는
 [GLM-5.2 benchmark.md](../glm-5.2-fp8/benchmark.md#용어-정의)와 같습니다.
@@ -21,7 +16,7 @@ B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `max-model-len 131072`, `max-num-seq
 ## 결과
 
 MTP 항목이 레시피에 없어 단일 구성만 측정했습니다. vLLM 0.26.0, uv,
-`--no-enable-prefix-caching`, 시나리오마다 폐기용 워밍업 런 선행. KV 캐시는
+`--no-enable-prefix-caching`, 시나리오마다 워밍업 후 측정. KV 캐시는
 3,609,152 토큰입니다.
 
 | 시나리오 | 요청/s | 출력 tok/s | TTFT p50 | TTFT p95 | TPOT p50 | ITL p50 | E2EL p50 |
@@ -97,13 +92,13 @@ Ring은 linear attention 레이어를 섞어 GLM-5.2의 2.3배를 확보합니�
 
 ## 이 모델의 특이사항
 
-### thinking 전용이고 파서가 없습니다
+### 8월 설정의 추론 출력
 
 Ring-2.6-1T는 추론을 켜고 끄는 switch가 없습니다. `<think>...</think>`를 출력한 뒤
 최종 답변을 생성하며, 추론 깊이는 `reasoning_effort`(low/medium/high, 기본 high)로 조절합니다.
 
 레시피의 `features`가 비어 있어 `--reasoning-parser`를 붙이지 않는 것이 기본 구성이고,
-그 결과 **`<think>` 태그가 `content`에 그대로 들어옵니다.** 실측 응답:
+그 결과 **`<think>` 태그가 `content`에 그대로 들어옵니다.** 응답 예시는 다음과 같습니다.
 
 ```
 '\n<think>\nThe user asks: "17 * 19는 얼마야? ..."
@@ -112,19 +107,16 @@ Ring-2.6-1T는 추론을 켜고 끄는 switch가 없습니다. `<think>...</thin
 클라이언트에서 분리해야 합니다([client_example.py](client_example.py)의
 `split_thinking()` 참고).
 
-### tool calling을 지원하지 않습니다
+### 8월 설정의 도구 호출
 
-파서 없이 `tools`를 보내면 vLLM이 거부합니다(실측).
+파서 없이 `tools`를 보내면 서버가 HTTP 400을 반환했습니다.
 
 ```
 HTTP 400: "auto" tool choice requires --enable-auto-tool-choice and
           --tool-call-parser to be set
 ```
 
-그리고 **vLLM 0.26.0에 Ring/Bailing 전용 파서가 없습니다.** 설치된 파서 목록을
-확인했습니다(`inkling`, `glm47_moe`, `deepseekv4_engine`, `hermes`, `pythonic` 등은
-있으나 `ring`/`bailing` 계열 없음). 레시피가 `tool_calling` 항목을 비워둔 것과 일치합니다.
-범용 파서로 시도해볼 수는 있지만 Ring의 출력 형식과 맞는지는 검증되지 않았습니다.
+vLLM 0.26.0에는 Ring 전용 파서가 없었습니다. 12월 설정에서는 `ling3`가 도구 이름과 도시 인자를 분리합니다.
 
 ## 테스트 시나리오
 
@@ -149,8 +141,7 @@ python3 -m runner bench ring-2.6-1t-fp8 --spec off
 
 ## 측정하지 않은 것 (한계)
 
-1. **추측 디코딩**: 레시피에 항목이 없어 비교 대상이 없습니다. 다른 네 모델은 모두
-   MTP를 제공합니다.
+1. **추측 디코딩**은 8월 레시피에서 지원하지 않았습니다.
 2. **TTFT가 높은 원인**: hybrid linear + MLA 구조의 어느 부분이 기여하는지 분리하지
    못했습니다. 레이어별 프로파일링이 필요합니다.
 3. **Docker 경로 성능**: 기동과 정답 검증만 했고 벤치마크는 uv에서만 돌렸습니다.

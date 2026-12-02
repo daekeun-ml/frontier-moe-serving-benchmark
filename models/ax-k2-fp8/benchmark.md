@@ -1,24 +1,14 @@
 # A.X-K2-FP8 (688B-A33B) 서빙 벤치마크
 
-> **요약**: SK Telecom의 688B / 33B active MoE입니다. upstream vLLM에 없는 모델이라
-> SKT 포크의 지원분을 0.26.0에 이식해서 다른 8개와 같은 엔진에서 측정했습니다
-> (이식 상세: [axk2-vllm-backport.md](../../troubleshooting/axk2-vllm-backport.md)).
-> throughput은 9개 중 중간 수준이고 latency는 안정적입니다(TPOT p50/p95 차이 0.1~25%).
-> 특징은 KV 예산이 972,672 토큰으로 작다는 것인데, MLA인데도 sparse attention
-> indexer가 KV를 더 쓰기 때문입니다. MTP는 없습니다(`num_nextn_predict_layers=0`).
+8월에는 SKT의 A.X-K2 구현을 vLLM 0.26.0에 이식해 실행했습니다. KV 캐시는 972,672토큰이었고 추측 디코딩은 사용하지 않았습니다. [이식 기록](../../troubleshooting/axk2-vllm-backport.md)
 
 B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `max-model-len 131072`, `max-num-seqs 32`
-구성에서 실측했습니다. 서빙 구성과 플래그 근거는 [uv/serve.sh](uv/serve.sh)에
-항목별로 적어두었습니다.
+설정으로 측정했습니다. [8월 서버 설정](uv/serve.sh)
 
 측정 일자 2026-08-10, uv 네이티브 경로, `--no-enable-prefix-caching`, 시나리오마다
-폐기용 워밍업 런 선행.
+워밍업 후 측정.
 
-> ⚠️ **이 모델은 upstream vLLM 0.26.0에 A.X K2 지원을 이식한 환경에서 측정했습니다.**
-> 모델 카드는 SKT 포크(upstream v0.23.0 기반)를 안내하지만, 그대로 쓰면 이 저장소의
-> 다른 모델과 엔진이 3개 릴리스 달라져 비교가 불가능합니다. 이식은 신규 파일 2개와
-> 등록 6줄이고 기존 코드 수정이 없어(삭제 0줄), 0.26.0에 없는 심볼도 0개입니다.
-> vLLM과 torch 버전은 다른 7개 모델과 같습니다(0.26.0 / 2.11.0+cu130).
+8월 환경은 PyTorch 2.11.0+cu130과 vLLM 0.26.0을 사용했습니다. [12월 환경에서 실행하기](README_ko.md)
 
 용어(TTFT / TPOT / ITL / E2EL / p50, p95, p99)는
 [GLM-5.2 benchmark.md](../glm-5.2-fp8/benchmark.md#용어-정의)와 같습니다.
@@ -37,8 +27,7 @@ B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `max-model-len 131072`, `max-num-seq
 | MTP | 없음 (`num_nextn_predict_layers=0`) |
 | 라이선스 | Apache-2.0 |
 
-사후 양자화가 아니라 처음부터 FP8로 학습된 체크포인트입니다. 그래서 FP8 변형과
-BF16 원본이 따로 있지 않고 이것이 단일 배포본입니다.
+배포된 체크포인트는 FP8로 학습했습니다.
 
 ## 결과
 
@@ -99,15 +88,11 @@ TTFT도 p95/p50 배율이 1.1~1.4배로 낮습니다. 이 저장소 다른 모�
 
 throughput은 9개 중 중간 수준입니다. active 파라미터가 33B로 이 목록에서 가장 작은데도
 S1이 79 tok/s인 것은 sparse attention indexer와 출력 게이트가 연산을 더 쓰기 때문으로
-보입니다. 다만 어느 쪽이 얼마를 차지하는지는 따로 재지 않았습니다.
+보입니다. 다만 어느 쪽이 얼마를 차지하는지는 각각 측정하지 않았습니다.
 
 ### MTP 항목이 없습니다
 
-config의 `num_nextn_predict_layers=0`입니다. 추측 디코딩 경로가 아예 없어서
-spec on/off 비교 대상이 아닙니다. 요약 표의 ITL/TPOT가 1.00인 것은 MTP를 켰는데
-동작하지 않은 것이 아니라, 애초에 draft 모듈이 없다는 뜻입니다.
-
-Ring-2.6-1T도 같은 이유로 단일 구성입니다.
+체크포인트에 초안 모듈이 없어 MTP를 끈 상태로 측정했습니다(`num_nextn_predict_layers=0`).
 
 ### 첫 측정은 warmup 결과로 제외합니다
 
@@ -150,9 +135,7 @@ flashinfer.jit: Fetching .../fmhaSm100fKernel_...HQk576HV512...TokenSparse....cu
 thinking 모드는 정답 검증에서 확인했습니다. 같은 질문에 기본 4토큰, `enable_thinking=true`로
 269토큰이 나옵니다.
 
-실측에서 확인한 주의점이 하나 있습니다. **`enable_thinking`은 분명히 반영되는데도
-`reasoning_content`가 항상 채워지지는 않습니다.** chat template이 프롬프트 끝에 `<think>`를 미리 붙이는 구조라
-모델이 추론을 쓰고 `</think>`로 닫으면 분리되고, 바로 답변부터 쓰면 분리되지 않습니다.
+`enable_thinking`을 켜면 모델이 추론 내용을 생성합니다. 모델이 `</think>`로 닫으면 파서가 추론과 답변을 분리합니다.
 
 | 확인한 것 | 결과 |
 |---|---|
@@ -161,12 +144,10 @@ thinking 모드는 정답 검증에서 확인했습니다. 같은 질문에 기�
 | 파서 동작 | `</think>`가 있는 출력을 주면 정확히 분리 (직접 호출로 확인) |
 | chat API 응답 | `</think>`가 없는 경우가 있어 `reasoning_content`가 비어 옴 |
 
-parser나 이식의 문제가 아니라 모델이 `</think>`를 항상 출력하지 않기 때문입니다. client는
-`reasoning_content`가 없을 때도 동작하도록 구현해야 합니다
-([client_example.py](client_example.py)가 그렇게 되어 있습니다).
+닫는 태그가 없는 응답은 `reasoning_content`가 비어 있습니다. [응답 처리 예제](client_example.py)
 
 MoE 백엔드는 `deep_gemm`으로 고정합니다. 블록 스케일 FP8이고, auto가 고르는
-`flashinfer_trtllm`이 FP8 block scale MoE에서 깨지는 사례를 K-EXAONE에서 관측했습니다.
+`flashinfer_trtllm`이 FP8 block scale MoE에서 실패하는 것을 K-EXAONE에서 확인했습니다.
 
 ## 참고
 

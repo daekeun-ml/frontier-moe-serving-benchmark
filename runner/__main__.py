@@ -1,6 +1,7 @@
 """CLI: python -m runner <command>
 
   list                              Print the model registry
+  current <serve|verify|bench> MODEL  Run with the pinned current GPU image
   preflight <model>                 Check the environment only
   verify <model> [--mode uv|docker] Start and validate correctness
   bench <model> [--spec on|off]     Start and benchmark
@@ -19,7 +20,7 @@ import urllib.error
 import unicodedata
 from pathlib import Path
 
-from . import bench, estimate, gpu, log, models, overview, preflight, results, server, smoke
+from . import bench, current, estimate, gpu, log, models, overview, preflight, results, server, smoke
 
 _log = log.get("cli")
 LOG_DIR = models.REPO_ROOT / ".logs"
@@ -29,6 +30,10 @@ def _serve_env(model: models.Model, spec: str, bench_mode: bool) -> dict[str, st
     env = {"BENCH_MODE": "1"} if bench_mode else {}
     env.update(model.spec_env(spec))
     return env
+
+
+def _uses_current(model: models.Model, mode: str | None) -> bool:
+    return mode == "current" or (mode is None and model.key in current.REVISIONS)
 
 
 def _display_width(s: str) -> int:
@@ -41,7 +46,7 @@ def _pad(s: str, width: int) -> str:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    rows = [("폴더", "served-name", "정밀도", "MTP", "가중치")]
+    rows = [("폴더", "served-name", "정밀도", "추측 디코딩", "가중치")]
     for m in models.all_models():
         rows.append(
             (
@@ -62,6 +67,8 @@ def cmd_list(args: argparse.Namespace) -> int:
 
 def cmd_preflight(args: argparse.Namespace) -> int:
     model = models.get(args.model)
+    if _uses_current(model, args.mode):
+        return current.preflight(model)
     problems = preflight.check(model, needs_deepgemm=not args.no_deepgemm)
     if problems:
         return 1
@@ -71,6 +78,10 @@ def cmd_preflight(args: argparse.Namespace) -> int:
 
 def cmd_verify(args: argparse.Namespace) -> int:
     model = models.get(args.model)
+    if _uses_current(model, args.mode):
+        args.action, args.out = "verify", None
+        return current.run(args)
+    args.mode = args.mode or "uv"
     try:
         handle = server.start(
             model, mode=args.mode, port=args.port, env=_serve_env(model, args.spec, False), log_dir=LOG_DIR
@@ -89,6 +100,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 def cmd_bench(args: argparse.Namespace) -> int:
     model = models.get(args.model)
+    if _uses_current(model, args.mode):
+        args.action = "bench"
+        return current.run(args)
+    args.mode = args.mode or "uv"
     try:
         bench.check_bench_available(model)
     except bench.BenchError as e:
@@ -143,9 +158,9 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
 def cmd_overview(args: argparse.Namespace) -> int:
     print("### 모델별 처리량 (출력 tok/s)\n")
-    print(overview.table())
+    print(overview.table(current_only=args.current))
     print("\n### 추측 디코딩 효과\n")
-    print(overview.spec_deltas())
+    print(overview.spec_deltas(current_only=args.current))
     return 0
 
 
@@ -231,6 +246,12 @@ def cmd_run_all(args: argparse.Namespace) -> int:
         if not model.weights.is_dir():
             status.append((model.key, "weights", "SKIP 가중치 없음"))
             continue
+        if model.key in current.REVISIONS:
+            for spec in ("off", "on"):
+                rc = current.run(argparse.Namespace(model=key, action="bench", spec=spec,
+                                                    port=args.port, out=None, max_model_len=16384))
+                status.append((model.key, f"bench-spec-{spec}", "OK" if rc == 0 else f"FAIL rc={rc}"))
+            continue
         if preflight.check(model):
             status.append((model.key, "preflight", "FAIL"))
             continue
@@ -255,7 +276,8 @@ def cmd_run_all(args: argparse.Namespace) -> int:
             rc = cmd_verify(argv)
             status.append((model.key, "verify-docker", "PASS" if rc == 0 else f"FAIL rc={rc}"))
 
-    gpu.stop_all()
+    if any(models.get(key).key not in current.REVISIONS for key in keys):
+        gpu.stop_all()
     print("\n=== 요약 ===")
     for key, stage, res in status:
         print(f"  {key:24s} {stage:18s} {res}")
@@ -269,21 +291,33 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("list", help="모델 레지스트리 출력").set_defaults(func=cmd_list)
 
+    p = sub.add_parser("current", help="버전 고정된 최신 이미지로 B200 서빙·검증·벤치마크")
+    p.add_argument("action", choices=("serve", "verify", "bench"))
+    p.add_argument("model")
+    p.add_argument("--spec", choices=("off", "on"), default="off")
+    p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--max-model-len", type=int, default=16384)
+    p.add_argument("--out")
+    p.set_defaults(func=current.run)
+
     p = sub.add_parser("preflight", help="환경 점검")
     p.add_argument("model")
+    p.add_argument("--mode", choices=("uv", "current"))
     p.add_argument("--no-deepgemm", action="store_true")
     p.set_defaults(func=cmd_preflight)
 
     p = sub.add_parser("verify", help="기동 + 정답 검증")
     p.add_argument("model")
-    p.add_argument("--mode", choices=("uv", "docker"), default="uv")
+    p.add_argument("--mode", choices=("uv", "docker", "current"))
+    p.add_argument("--max-model-len", type=int, default=16384, help="current 모드의 최대 문맥")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--spec", choices=("on", "off"), default="off")
     p.set_defaults(func=cmd_verify)
 
     p = sub.add_parser("bench", help="기동 + 벤치마크")
     p.add_argument("model")
-    p.add_argument("--mode", choices=("uv", "docker"), default="uv")
+    p.add_argument("--mode", choices=("uv", "docker", "current"))
+    p.add_argument("--max-model-len", type=int, default=16384, help="current 모드의 최대 문맥")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--spec", choices=("on", "off"), default="off")
     p.add_argument("--out", help="결과 디렉터리 (기본: models/<key>/bench-results-spec-<spec>)")
@@ -302,7 +336,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--label-b", default="B")
     p.set_defaults(func=cmd_compare)
 
-    sub.add_parser("overview", help="모델 간 비교표").set_defaults(func=cmd_overview)
+    p = sub.add_parser("overview", help="모델 간 비교표")
+    p.add_argument("--current", action="store_true", help="current 이미지로 측정한 결과만 표시")
+    p.set_defaults(func=cmd_overview)
 
     p = sub.add_parser("estimate", help="HBM 적합성 판정 (다운로드 전)")
     p.add_argument("repo", nargs="?", help="HF model URL or repo id. omit to be prompted")

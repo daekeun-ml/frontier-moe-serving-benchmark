@@ -1,0 +1,53 @@
+{
+  "model_key": "inkling-2-small-mxfp8",
+  "mode": "current",
+  "served_name": "inkling-2-small-mxfp8",
+  "kv_cache_size": 54190,
+  "vllm_version": "0.35.0rc1.dev16+g1b7ddf0ef",
+  "serve_env": {
+    "VLLM_ENGINE_READY_TIMEOUT_S": "3600"
+  },
+  "server_log": "inkling-2-small-mxfp8-off-20261202T111731Z.log",
+  "image": "sha256:38a90aa76bccd2befd45b5d299c0d207fa9d3377e03ad44de5e4a49205a4fd66",
+  "base_image": "vllm/vllm-openai@sha256:0d5aafe16c245f82963b5ca38eb8143d93be77798ba5d36f9cf1032e2e3fa6da",
+  "runtime_tag": "frontier-moe-vllm:8f202bd7e8f43d97767b",
+  "packages": {
+    "vllm": "0.35.0rc1.dev16+g1b7ddf0ef",
+    "torch": "2.14.0",
+    "transformers": "5.24.1",
+    "flashinfer-python": "0.7.6",
+    "opentelemetry-api": "1.45.3"
+  },
+  "revision": "14f2cb29a5d0f4c1fda8f645fa339e936c2147a2",
+  "engine_args": [
+    "/opt/dlami/nvme/models/Inkling-2-Small-MXFP8",
+    "--served-model-name",
+    "inkling-2-small-mxfp8",
+    "--tensor-parallel-size",
+    "8",
+    "--max-model-len",
+    "16384",
+    "--max-num-seqs",
+    "32",
+    "--max-num-batched-tokens",
+    "8192",
+    "--gpu-memory-utilization",
+    "0.90",
+    "--port",
+    "8000",
+    "--reasoning-parser",
+    "inkling",
+    "--enable-auto-tool-choice",
+    "--tool-call-parser",
+    "inkling",
+    "--no-enable-prefix-caching"
+  ],
+  "spec": "off",
+  "container_id": "78bb593e212073e9fba625cb19ae36396351a1b52d146ac8dbb90eaf16b9ce3d",
+  "answer_ok": true,
+  "thinking_ok": true,
+  "tools_ok": true,
+  "notes": [],
+  "passed": true,
+  "checked_at": "20261202T112312Z"
+}

@@ -31,6 +31,15 @@ echo "workers   : $WORKERS"
 
 export HF_XET_HIGH_PERFORMANCE=1
 
-exec uvx --from "huggingface_hub[hf_xet]" hf download "$MODEL_ID" \
+if command -v hf >/dev/null; then
+  cli=(hf)
+else
+  cli=(uvx --from huggingface_hub hf)
+fi
+revision_args=()
+if [[ -n "${REVISION:-}" ]]; then
+  revision_args+=(--revision "$REVISION")
+fi
+exec "${cli[@]}" download "$MODEL_ID" "${revision_args[@]}" \
   --local-dir "$LOCAL_DIR" \
   --max-workers "$WORKERS"

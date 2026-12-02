@@ -5,9 +5,18 @@
 This is the NVFP4 group-16 (ModelOpt) variant of K-EXAONE 2.0, with 750B total
 and 37B active parameters.
 
-[Hugging Face](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4) | [Benchmark results and analysis](benchmark.md) | [Client example](client_example.py)
+[Hugging Face](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4) | [August results](benchmark.md) | [Client example](client_example.py)
 
-## Start the Server
+## December B200 commands
+
+Run either command from the repository root.
+
+- **Serve** `python3 -m runner current serve k-exaone-2.0-nvfp4`
+- **Benchmark** `python3 -m runner current bench k-exaone-2.0-nvfp4 --spec off`
+- **Results** vLLM `0.34.0` delivered 175.6 output tok/s with one request and 2,699.9 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
+- The container applies a model-specific patch to load `lm_head` in BF16. [Output-layer patch](../../scripts/patch-exaone-lm-head.sh)
+
+## August environment and commands
 
 ```bash
 cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
@@ -21,7 +30,7 @@ python3 -m runner verify k-exaone-2.0-nvfp4            # Startup, correctness, a
 python3 -m runner bench k-exaone-2.0-nvfp4 --spec off  # Run the five benchmark scenarios
 ```
 
-## Speculative Decoding (MTP)
+### Speculative Decoding (MTP)
 
 MTP is disabled by default with one draft token. Set `SPEC_DECODING=1` to
 enable it.
@@ -31,7 +40,7 @@ SPEC_DECODING=1 bash uv/serve.sh                      # Enable MTP
 python3 -m runner bench k-exaone-2.0-nvfp4 --spec on  # Benchmark MTP
 ```
 
-## Notes
+### Notes
 
 - **An `lm_head` patch is required.** vLLM's `exaone_moe.py` does not pass
   `prefix` to `ParallelLMHead`, causing `lm_head` to be quantized and its
@@ -46,7 +55,7 @@ python3 -m runner bench k-exaone-2.0-nvfp4 --spec on  # Benchmark MTP
 - This checkpoint has the largest KV cache in the repository. The quality loss
   from 4-bit quantization was not evaluated.
 
-## Configuration
+### Configuration
 
 | Item | Value |
 |---|---|
@@ -54,10 +63,4 @@ python3 -m runner bench k-exaone-2.0-nvfp4 --spec on  # Benchmark MTP
 | served-model-name | `k-exaone-2.0-nvfp4` |
 | Startup paths | uv, Docker (AWS DLC) |
 
-`uv/serve.sh` documents the reason for each flag. Defaults can be overridden
-with environment variables such as `MODEL_DIR`, `MAX_MODEL_LEN`,
-`MAX_NUM_SEQS`, `TP`, and `PORT`.
-
-Some model-card or recipe defaults were changed to keep measurement conditions
-consistent. Those changes and their rationale are also documented in
-`serve.sh`.
+See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.

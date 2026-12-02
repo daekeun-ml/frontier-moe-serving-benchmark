@@ -5,9 +5,17 @@
 This is a 550B-total, 55B-active hybrid Transformer-Mamba MoE model using a
 BF16 checkpoint.
 
-[Hugging Face](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16) | [Benchmark results and analysis](benchmark.md) | [Client example](client_example.py)
+[Hugging Face](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16) | [August results](benchmark.md) | [Client example](client_example.py)
 
-## Start the Server
+## December B200 commands
+
+Run either command from the repository root.
+
+- **Serve** `python3 -m runner current serve nemotron-3-ultra-bf16`
+- **Benchmark** `python3 -m runner current bench nemotron-3-ultra-bf16 --spec off`
+- **Results** vLLM `0.34.0` delivered 173.0 output tok/s with one request and 2,081.0 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
+
+## August environment and commands
 
 ```bash
 cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
@@ -21,7 +29,7 @@ python3 -m runner verify nemotron-3-ultra-bf16            # Startup, correctness
 python3 -m runner bench nemotron-3-ultra-bf16 --spec off  # Run the five benchmark scenarios
 ```
 
-## Speculative Decoding (MTP)
+### Speculative Decoding (MTP)
 
 MTP is enabled by default with five draft tokens. Set `SPEC_DECODING=0` to
 disable it.
@@ -31,17 +39,16 @@ SPEC_DECODING=0 bash uv/serve.sh                          # Disable MTP
 python3 -m runner bench nemotron-3-ultra-bf16 --spec off  # Benchmark without MTP
 ```
 
-## Notes
+### Notes
 
 - **This is the only model officially validated on B200.** Its recipe YAML
   declares `hardware: b200: verified`.
-- `--max-num-seqs 16` is specified by the recipe; the other models use 32.
-  The high TTFT in the concurrency-32 scenario results from this cap rather
-  than server overload.
+- The August server accepted 16 sequences at a time. When 32 requests arrived together, 16 waited.
+
 - MTP produced the largest gains and smallest losses in this experiment, so it
   remains enabled by default.
 
-## Configuration
+### Configuration
 
 | Item | Value |
 |---|---|
@@ -49,10 +56,4 @@ python3 -m runner bench nemotron-3-ultra-bf16 --spec off  # Benchmark without MT
 | served-model-name | `nemotron-3-ultra` |
 | Startup paths | uv, Docker (AWS DLC) |
 
-`uv/serve.sh` documents the reason for each flag. Defaults can be overridden
-with environment variables such as `MODEL_DIR`, `MAX_MODEL_LEN`,
-`MAX_NUM_SEQS`, `TP`, and `PORT`.
-
-Some model-card or recipe defaults were changed to keep measurement conditions
-consistent. Those changes and their rationale are also documented in
-`serve.sh`.
+See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.

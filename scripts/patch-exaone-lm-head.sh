@@ -17,44 +17,48 @@
 #   lm_head, so the bug is not exposed there.
 #
 # Usage: bash scripts/patch-exaone-lm-head.sh <model-uv-dir>
+#        bash scripts/patch-exaone-lm-head.sh --installed   # current vLLM container
 #   `uv sync` removes the patch, so rerun it after every setup.
 
 set -euo pipefail
 
-UV_DIR="${1:?사용법: bash scripts/patch-exaone-lm-head.sh <model-uv-dir>}"
-TARGET="$UV_DIR/.venv/lib/python3.12/site-packages/vllm/model_executor/models/exaone_moe.py"
+UV_DIR="${1:?사용법: bash scripts/patch-exaone-lm-head.sh <model-uv-dir> 또는 --installed}"
+if [[ "$UV_DIR" == "--installed" ]]; then
+  TARGET="$(python3 -c 'from importlib.util import find_spec; from pathlib import Path; print(Path(find_spec("vllm").origin).parent / "model_executor/models/exaone_moe.py")')"
+else
+  TARGET="$UV_DIR/.venv/lib/python3.12/site-packages/vllm/model_executor/models/exaone_moe.py"
+fi
 
 if [ ! -f "$TARGET" ]; then
   echo "exaone_moe.py를 찾을 수 없습니다: $TARGET" >&2
   exit 1
 fi
 
-if grep -q 'prefix=maybe_prefix(prefix, "lm_head")' "$TARGET"; then
-  echo "이미 패치되어 있습니다: $TARGET"
-  exit 0
-fi
-
 python3 - "$TARGET" <<'PY'
-import sys, pathlib
+import ast
+import sys
+from pathlib import Path
 
-p = pathlib.Path(sys.argv[1])
-text = p.read_text()
-old = """                else lora_config.lora_vocab_padding_size,
-                quant_config=quant_config,
-            )"""
-new = """                else lora_config.lora_vocab_padding_size,
-                quant_config=quant_config,
-                prefix=maybe_prefix(prefix, "lm_head"),
-            )"""
+path = Path(sys.argv[1])
+source = path.read_text()
+tree = ast.parse(source)
+calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+         and isinstance(n.func, ast.Name) and n.func.id == "ParallelLMHead"]
+if len(calls) != 1:
+    sys.exit(f"ParallelLMHead 호출이 {len(calls)}개입니다: {path}")
+call = calls[0]
+if any(arg.arg == "prefix" for arg in call.keywords):
+    print(f"ParallelLMHead prefix가 이미 설정되어 있습니다: {path}")
+    sys.exit(0)
 
-if text.count(old) != 1:
-    sys.exit(
-        f"패치 지점을 찾지 못했습니다(발견 {text.count(old)}개). "
-        "vLLM 버전이 바뀌어 코드가 달라졌을 수 있습니다. 수동으로 확인하세요."
-    )
-if "maybe_prefix" not in text:
-    sys.exit("maybe_prefix가 import되어 있지 않습니다. 수동으로 확인하세요.")
-
-p.write_text(text.replace(old, new))
-print(f"패치 적용: {p}")
+quant = next((arg for arg in call.keywords if arg.arg == "quant_config"), None)
+lines = source.splitlines(keepends=True)
+closing = call.end_lineno - 1
+if quant is None or lines[closing].strip() != ")" or "maybe_prefix" not in source:
+    sys.exit(f"지원하지 않는 ParallelLMHead 호출 형식입니다: {path}")
+lines.insert(closing, " " * quant.col_offset + 'prefix=maybe_prefix(prefix, "lm_head"),\n')
+updated = "".join(lines)
+ast.parse(updated)
+path.write_text(updated)
+print(f"패치 적용: {path}")
 PY

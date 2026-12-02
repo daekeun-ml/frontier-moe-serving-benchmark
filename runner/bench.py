@@ -54,12 +54,13 @@ def _bench_cmd(
     num_prompts: int,
     out_dir: Path | None,
     filename: str | None,
+    bench_command: tuple[str, ...] = (),
 ) -> list[str]:
     # --ignore-eos fixes the output length so scenarios stay comparable.
     # The tokenizer must be the local path: served-model-name does not exist on
     # the Hub, so bench would fail trying to download it.
     cmd = [
-        str(model.venv_bin / "vllm"),
+        *(bench_command or (str(model.venv_bin / "vllm"),)),
         "bench",
         "serve",
         "--backend",
@@ -132,7 +133,8 @@ def run(
     # Always start from an empty directory; leftovers from a previous run would
     # mix configurations in one summary table.
     if out_dir.exists():
-        stale = list(out_dir.glob("*.json")) + list(out_dir.glob("*.log"))
+        stale = [p for sc in SCENARIOS for suffix in (".json", ".log", ".warmup.log")
+                 if (p := out_dir / (sc.key + suffix)).exists()]
         if stale:
             _log.info("이전 결과 %d개를 삭제합니다: %s", len(stale), out_dir)
             for f in stale:
@@ -157,7 +159,8 @@ def run(
             _log.info("  워밍업 %d요청 (결과 폐기)", sc.warmup_prompts)
             _run_pass(
                 _bench_cmd(
-                    model, sc, handle.base_url, handle.served_name, sc.warmup_prompts, None, None
+                    model, sc, handle.base_url, handle.served_name, sc.warmup_prompts, None, None,
+                    handle.bench_command,
                 ),
                 out_dir / f"{sc.key}.warmup.log",
             )
@@ -169,7 +172,8 @@ def run(
         _log.info("  측정 %d요청 진행 중", sc.num_prompts)
         output = _run_pass(
             _bench_cmd(
-                model, sc, handle.base_url, handle.served_name, sc.num_prompts, out_dir, f"{sc.key}.json"
+                model, sc, handle.base_url, handle.served_name, sc.num_prompts, out_dir, f"{sc.key}.json",
+                handle.bench_command,
             ),
             out_dir / f"{sc.key}.log",
         )
@@ -190,6 +194,12 @@ def run(
 def _annotate(path: Path, handle: server.ServerHandle, sc: Scenario, warmup: bool) -> None:
     """Embed measurement conditions so a result can always be traced back."""
     data = json.loads(path.read_text())
+    expected_tokens = sc.num_prompts * sc.output_len
+    if (data.get("completed") != sc.num_prompts or data.get("failed", 0)
+            or data.get("total_output_tokens") != expected_tokens or not data.get("output_throughput")):
+        path.replace(path.with_suffix(".failed.json"))
+        raise BenchError(f"{sc.key}: 요청 {data.get('completed')}/{sc.num_prompts}, "
+                         f"출력 토큰 {data.get('total_output_tokens')}/{expected_tokens}")
     data["runner_meta"] = {
         **handle.metadata(),
         "scenario": sc.key,

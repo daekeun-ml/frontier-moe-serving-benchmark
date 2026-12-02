@@ -1,0 +1,117 @@
+{
+  "purpose": "Reference measurements from the original official images, before resolving the telemetry dependency conflict.",
+  "runs": [
+    {
+      "model": "ergo-mxfp4",
+      "spec": "off",
+      "path": "models/ergo-mxfp4/bench-results-spec-off",
+      "image": "vllm/vllm-openai@sha256:ff45b54f0a0b04ff40c4d7f114dffe4110003767d275907331e310dab360ed37",
+      "output_tok_s": [
+        97.53118812907042,
+        644.4104795397845,
+        1845.0991271012654,
+        529.39366104642,
+        666.7567786897253
+      ],
+      "successful_requests": 350
+    },
+    {
+      "model": "ergo-mxfp4",
+      "spec": "on",
+      "path": "models/ergo-mxfp4/bench-results-spec-on",
+      "image": "vllm/vllm-openai@sha256:ff45b54f0a0b04ff40c4d7f114dffe4110003767d275907331e310dab360ed37",
+      "output_tok_s": [
+        201.11473963020754,
+        1048.9839695569565,
+        2462.825586288006,
+        735.9199427940389,
+        1350.4712432198005
+      ],
+      "successful_requests": 350
+    },
+    {
+      "model": "deepseek-v4.1-flash-1017",
+      "spec": "off",
+      "path": "models/deepseek-v4.1-flash-1017/bench-results-spec-off",
+      "image": "vllm/vllm-openai@sha256:cf5b2fdd087eb4f6d261736967cc5cde974bd22ff4df50365f8fa419b6b4c484",
+      "output_tok_s": [
+        253.53530600464774,
+        1452.793376356376,
+        3837.230989959414,
+        1105.9445437159093,
+        1488.5125957072598
+      ],
+      "successful_requests": 350
+    },
+    {
+      "model": "deepseek-v4.1-flash-1017",
+      "spec": "on",
+      "path": "models/deepseek-v4.1-flash-1017/bench-results-spec-on",
+      "image": "vllm/vllm-openai@sha256:cf5b2fdd087eb4f6d261736967cc5cde974bd22ff4df50365f8fa419b6b4c484",
+      "output_tok_s": [
+        403.4024837536146,
+        2004.4533197477888,
+        4800.62561656988,
+        1380.7526199753443,
+        2362.6460457154326
+      ],
+      "successful_requests": 350
+    },
+    {
+      "model": "inkling-2-small-mxfp8",
+      "spec": "off",
+      "path": "models/inkling-2-small-mxfp8/bench-results-spec-off",
+      "image": "vllm/vllm-openai@sha256:0d5aafe16c245f82963b5ca38eb8143d93be77798ba5d36f9cf1032e2e3fa6da",
+      "output_tok_s": [
+        271.37700034424864,
+        1452.058790270557,
+        3710.2261705199844,
+        1107.0424167724423,
+        1498.7052735722693
+      ],
+      "successful_requests": 350
+    },
+    {
+      "model": "inkling-2-small-mxfp8",
+      "spec": "on",
+      "path": "models/inkling-2-small-mxfp8/bench-results-spec-on",
+      "image": "vllm/vllm-openai@sha256:0d5aafe16c245f82963b5ca38eb8143d93be77798ba5d36f9cf1032e2e3fa6da",
+      "output_tok_s": [
+        357.87796555927906,
+        1401.8313024733432,
+        3375.6379337927915,
+        1102.026239645594,
+        1679.1351945474553
+      ],
+      "successful_requests": 350
+    },
+    {
+      "model": "glm-5.2-fp8",
+      "spec": "off",
+      "path": "models/glm-5.2-fp8/bench-results-current-spec-off",
+      "image": "vllm/vllm-openai@sha256:cf5b2fdd087eb4f6d261736967cc5cde974bd22ff4df50365f8fa419b6b4c484",
+      "output_tok_s": [
+        129.16849935032764,
+        744.2481413495125,
+        1891.732133962888,
+        477.1510057042043,
+        747.6199292742419
+      ],
+      "successful_requests": 350
+    },
+    {
+      "model": "deepseek-v4-pro-fp8",
+      "spec": "off",
+      "path": "models/deepseek-v4-pro-fp8/bench-results-current-spec-off",
+      "image": "vllm/vllm-openai@sha256:cf5b2fdd087eb4f6d261736967cc5cde974bd22ff4df50365f8fa419b6b4c484",
+      "output_tok_s": [
+        91.28494252876743,
+        631.4713025908212,
+        1947.0323863996339,
+        453.354790690154,
+        636.063717223131
+      ],
+      "successful_requests": 350
+    }
+  ]
+}

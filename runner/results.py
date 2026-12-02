@@ -134,9 +134,12 @@ def summary(rows: list[Result], label: str | None = None) -> str:
     out: list[str] = []
     meta = rows[0].meta
     if meta:
+        kv = meta.get("kv_cache_size")
+        kv_text = f"{kv:,}" if kv is not None else "?"
+        spec = f"spec={meta['spec']} / " if "spec" in meta else ""
         out.append(
             f"측정 조건: vLLM {meta.get('vllm_version', '?')} / {meta.get('mode', '?')} / "
-            f"KV {meta.get('kv_cache_size', 0):,} / env {meta.get('serve_env') or '-'} / "
+            f"KV {kv_text} / {spec}env {meta.get('serve_env') or '-'} / "
             f"warmup={meta.get('warmup')}\n"
         )
 
@@ -192,9 +195,10 @@ def compare(a_dir: Path, b_dir: Path, a_label: str = "A", b_label: str = "B") ->
     for meta_dir, meta_label in ((a, a_label), (b, b_label)):
         first = next(iter(meta_dir.values())).meta
         if first:
+            spec = f"spec={first['spec']} " if "spec" in first else ""
             out.append(
                 f"- {meta_label}: vLLM {first.get('vllm_version', '?')} "
-                f"env={first.get('serve_env') or '-'} warmup={first.get('warmup')} "
+                f"{spec}env={first.get('serve_env') or '-'} warmup={first.get('warmup')} "
                 f"측정 {first.get('measured_at', '?')}"
             )
     out.append("")

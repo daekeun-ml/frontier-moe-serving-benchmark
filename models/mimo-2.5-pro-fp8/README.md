@@ -6,9 +6,17 @@ This is a 1.02T-total, 42B-active MoE model. It uses hybrid attention with
 full-attention and SWA-128 layers in a 6:1 ratio and an FP8 E4M3
 block-[128,128] checkpoint.
 
-[Hugging Face](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro) | [Benchmark results and analysis](benchmark.md) | [Client example](client_example.py)
+[Hugging Face](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro) | [August results](benchmark.md) | [Client example](client_example.py)
 
-## Start the Server
+## December B200 commands
+
+Run either command from the repository root.
+
+- **Serve** `python3 -m runner current serve mimo-2.5-pro-fp8`
+- **Benchmark** `python3 -m runner current bench mimo-2.5-pro-fp8 --spec off`
+- **Results** vLLM `0.34.0` delivered 151.2 output tok/s with one request and 1,980.1 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
+
+## August environment and commands
 
 ```bash
 cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
@@ -22,7 +30,7 @@ python3 -m runner verify mimo-2.5-pro-fp8            # Startup, correctness, and
 python3 -m runner bench mimo-2.5-pro-fp8 --spec off  # Run the five benchmark scenarios
 ```
 
-## Speculative Decoding (MTP)
+### Speculative Decoding (MTP)
 
 MTP is disabled by default with one draft token. Set `SPEC_DECODING=1` to
 enable it.
@@ -32,7 +40,7 @@ SPEC_DECODING=1 bash uv/serve.sh                    # Enable MTP
 python3 -m runner bench mimo-2.5-pro-fp8 --spec on  # Benchmark MTP
 ```
 
-## Notes
+### Notes
 
 - `MAX_MODEL_LEN` defaults to `auto` (1M). Hybrid attention leaves ample KV
   capacity even at a 1M context length.
@@ -41,7 +49,7 @@ python3 -m runner bench mimo-2.5-pro-fp8 --spec on  # Benchmark MTP
   `pyproject.toml` overrides it with 4.7.0
   ([evidence, section 9](../../troubleshooting/uv-native-setup-b200.md)).
 
-## Configuration
+### Configuration
 
 | Item | Value |
 |---|---|
@@ -49,10 +57,4 @@ python3 -m runner bench mimo-2.5-pro-fp8 --spec on  # Benchmark MTP
 | served-model-name | `mimo-v2.5-pro` |
 | Startup paths | uv, Docker (AWS DLC) |
 
-`uv/serve.sh` documents the reason for each flag. Defaults can be overridden
-with environment variables such as `MODEL_DIR`, `MAX_MODEL_LEN`,
-`MAX_NUM_SEQS`, `TP`, and `PORT`.
-
-Some model-card or recipe defaults were changed to keep measurement conditions
-consistent. Those changes and their rationale are also documented in
-`serve.sh`.
+See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.

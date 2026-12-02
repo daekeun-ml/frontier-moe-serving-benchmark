@@ -5,9 +5,17 @@
 This is a 1.6T-total, 49B-active MoE model. It compresses attention with CSA
 and HCA and uses an FP8 E4M3 block-[128,128] checkpoint.
 
-[Hugging Face](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) | [Benchmark results and analysis](benchmark.md) | [Client example](client_example.py)
+[Hugging Face](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) | [August results](benchmark.md) | [Client example](client_example.py)
 
-## Start the Server
+## December B200 commands
+
+Run either command from the repository root.
+
+- **Serve** `python3 -m runner current serve deepseek-v4-pro-fp8`
+- **Benchmark** `python3 -m runner current bench deepseek-v4-pro-fp8 --spec off`
+- **Results** vLLM `0.34.0` delivered 91.2 output tok/s with one request and 1,941.5 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
+
+## August environment and commands
 
 ```bash
 cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
@@ -21,7 +29,7 @@ python3 -m runner verify deepseek-v4-pro-fp8            # Startup, correctness, 
 python3 -m runner bench deepseek-v4-pro-fp8 --spec off  # Run the five benchmark scenarios
 ```
 
-## Speculative Decoding (MTP)
+### Speculative Decoding (MTP)
 
 MTP is disabled by default with two draft tokens. Set `SPEC_DECODING=1` to
 enable it.
@@ -31,7 +39,7 @@ SPEC_DECODING=1 bash uv/serve.sh                       # Enable MTP
 python3 -m runner bench deepseek-v4-pro-fp8 --spec on  # Benchmark MTP
 ```
 
-## Notes
+### Notes
 
 - This is the only model in the repository that also uses expert parallelism
   (`--enable-expert-parallel`).
@@ -40,7 +48,7 @@ python3 -m runner bench deepseek-v4-pro-fp8 --spec on  # Benchmark MTP
 - Its KV cost per token is the lowest in the set, but the large weights leave
   a relatively small total KV budget.
 
-## Configuration
+### Configuration
 
 | Item | Value |
 |---|---|
@@ -48,10 +56,4 @@ python3 -m runner bench deepseek-v4-pro-fp8 --spec on  # Benchmark MTP
 | served-model-name | `deepseek-v4-pro` |
 | Startup paths | uv, Docker (AWS DLC) |
 
-`uv/serve.sh` documents the reason for each flag. Defaults can be overridden
-with environment variables such as `MODEL_DIR`, `MAX_MODEL_LEN`,
-`MAX_NUM_SEQS`, `TP`, and `PORT`.
-
-Some model-card or recipe defaults were changed to keep measurement conditions
-consistent. Those changes and their rationale are also documented in
-`serve.sh`.
+See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.

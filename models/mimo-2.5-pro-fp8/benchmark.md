@@ -1,14 +1,9 @@
 # MiMo-V2.5-Pro-FP8 서빙 벤치마크
 
-> **요약**: hybrid attention(full-attention과 sliding-window 128을 6:1로 섞음) 덕분에
-> `max-model-len` 1M에서도 KV 캐시 7,030,052 토큰을 확보하는 긴 컨텍스트 중심 모델입니다.
-> MTP는 draft 1개라 이득도 손실도 작습니다. 단일 요청 +19.7%, concurrency 32에서
-> -37.0%로 세 모델 중 손실이 가장 작지만 다중 사용자 서빙에서는 여전히 끄는 편이
-> 유리합니다. uv 경로에서는 `nvidia-cutlass-dsl` 4.6.0 버그로 서버 기동이 실패하므로
-> 버전 override가 필요합니다.
+MiMo는 전체 어텐션과 슬라이딩 윈도 어텐션을 6:1로 사용합니다. 8월 측정에서 MTP를 켜면 단일 요청 처리량은 19.7% 늘고, 동시 요청 32개에서는 37.0% 줄었습니다.
 
 B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `gpu-memory-utilization 0.95`,
-`max-model-len auto`(→ 1,048,576으로 해석됨), `max-num-seqs 32` 구성에서 실측했습니다.
+`max-model-len auto`(→ 1,048,576으로 해석됨), `max-num-seqs 32` 설정으로 측정했습니다.
 서빙 구성과 플래그 근거는 [uv/serve.sh](uv/serve.sh)에 항목별로 적어두었습니다.
 
 측정 일자 2026-08-09(재측정), vLLM 0.26.0, uv 네이티브 경로, `--no-enable-prefix-caching`.
@@ -19,7 +14,7 @@ B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `gpu-memory-utilization 0.95`,
 ## 결과
 
 두 구성의 측정 조건은 같습니다(vLLM 0.26.0, uv, `--no-enable-prefix-caching`,
-시나리오마다 폐기용 워밍업 런 선행). KV 캐시는 MTP off에서 7,030,052,
+시나리오마다 워밍업 후 측정). KV 캐시는 MTP off에서 7,030,052,
 on에서 6,885,034 토큰입니다.
 
 ### MTP off (레시피 기본, 추측 디코딩은 opt-in)
@@ -72,13 +67,13 @@ draft가 1개뿐인데도 GLM-5.2(5개), V4-Pro(2개)와 방향이 같습니다.
 | S4. 문서 요약 (c=8) | +78.2% | +10.9% (14.13 → 12.59) | 1.08 |
 | S5. 코드 생성 (c=8) | +24.8% | +21.1% (11.19 → 8.83) | 1.60 |
 
-TPOT는 낮을수록 좋으므로 `+`가 빨라진 것입니다.
+TPOT 변화에서 `+`는 토큰당 시간이 줄었다는 뜻입니다.
 
 **MiMo는 세 모델 중 손실이 가장 작습니다**(S3 -37.0% 대 GLM -76.4%, V4-Pro -54.0%).
 draft가 1개라 배치에 얹는 추가 연산이 가장 적기 때문입니다. 즉 draft 수는
 단일 요청의 성능 향상과 concurrency 환경의 성능 저하에 모두 영향을 주는 변수입니다.
 
-### acceptance rate가 높다고 이득이 큰 것은 아닙니다
+### 초안 토큰 채택률과 단일 요청 처리량
 
 MiMo의 acceptance rate는 65~67%로 이 저장소에서 가장 높은데, S1 이득은 +19.7%로
 가장 작습니다.
@@ -89,8 +84,7 @@ MiMo의 acceptance rate는 65~67%로 이 저장소에서 가장 높은데, S1 �
 | DeepSeek-V4-Pro-FP8 | 2 | 40~67% | +57.2% | 1.86 |
 | **MiMo-V2.5-Pro** | **1** | **65~67%** | **+19.7%** | 1.67 |
 
-이득은 acceptance가 아니라 **acceptance × draft 길이**에서 나옵니다. draft 1개면
-아무리 잘 맞혀도 스텝당 최대 2토큰이 한계입니다(실측 1.67).
+MiMo는 한 번에 한 토큰을 제안합니다. S1에서 ITL/TPOT는 1.67이었습니다.
 
 ### MTP가 켜지면 TPOT와 ITL이 갈라집니다
 
@@ -144,16 +138,13 @@ error[TYPE_UNSTABLE_JOIN]: `n_block_first` has type `None` on one path and `Int3
 
 vLLM의 알려진 버그입니다([vllm#51286](https://github.com/vllm-project/vllm/issues/51286)):
 FA4 SM100 커널의 `is_split_kv=True` 경로에서 `n_block_first`가 `scf.if` 영역 안에서
-처음 정의되어 타입이 갈립니다. 이슈에 실측 표가 있고, `nvidia-cutlass-dsl`
+처음 정의되어 타입이 갈립니다. 버전별 테스트에서 `nvidia-cutlass-dsl`
 4.6.0/4.6.1은 실패, 4.6.2/4.7.0은 정상입니다.
 
 vLLM 0.26.0이 4.6.0을 pin하므로 pyproject.toml의 `override-dependencies`로
 **4.7.0으로 올려 해결했습니다.**
 
-한 가지 기록해 둘 점: **AWS DLC 이미지는 4.6.0인데도 정상 기동했습니다.**
-동일 모델, 동일 vLLM 버전, 동일 GPU인데 결과가 달랐습니다. 이슈도 "whether it errors
-depends on the DSL version"이라고만 적고 있어, 무엇이 split-KV 경로를 타게 만드는지는
-확정하지 못했습니다. uv 경로에서는 재현이 100% 결정적이었습니다.
+같은 B200에서 AWS DLC 이미지에 포함된 4.6.0은 정상적으로 실행됐습니다. uv 환경에서는 4.7.0으로 올린 뒤 기동했습니다.
 
 ## 재현 방법
 

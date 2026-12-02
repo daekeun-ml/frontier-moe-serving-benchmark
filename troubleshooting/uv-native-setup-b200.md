@@ -75,7 +75,7 @@ sudo apt-get install -y python3.12-dev
 
 ### 증상
 
-부모 프로세스가 보여주는 스택은 원인이 아닙니다.
+첫 오류는 워커 로그에서 확인할 수 있습니다.
 
 ```
 Exception: WorkerProc initialization failed due to an exception in a background process.
@@ -176,7 +176,7 @@ readlink /proc/<ptxas_pid>/cwd
 ### 원인
 
 `flashinfer-python`만 설치하면 커널 바이너리가 없어 기동 중에 하나씩 컴파일합니다.
-관측된 커널 하나당 최대 약 5분이고, 커널이 여러 개라 총 수십 분이 걸립니다.
+커널 하나를 컴파일하는 데 최대 약 5분, 전체는 수십 분이 걸렸습니다.
 
 ### 해결
 
@@ -239,8 +239,7 @@ File ".../deep_gemm/__init__.py", line 117, in _find_cuda_home
 AssertionError
 ```
 
-`deep_gemm`이 **import 시점에** nvcc를 찾습니다. 빌드 때만 필요한 게 아니라 런타임에도
-`CUDA_HOME`이 필요합니다. `serve.sh`가 export합니다.
+`deep_gemm`은 모듈을 불러올 때도 nvcc를 찾습니다. 서버를 실행할 때 `CUDA_HOME`을 설정합니다. `serve.sh`가 export합니다.
 
 ```bash
 export CUDA_HOME="$SCRIPT_DIR/.venv/lib/python3.12/site-packages/nvidia/cu13"
@@ -303,8 +302,7 @@ error[TYPE_UNSTABLE_JOIN]: `n_block_first` has type `None` on one path and `Int3
 
 vLLM의 알려진 버그입니다([vllm#51286](https://github.com/vllm-project/vllm/issues/51286)):
 FA4 SM100 커널의 `is_split_kv=True` 경로에서 `n_block_first`가 `scf.if` 영역 안에서
-처음 정의되어 타입이 갈립니다. 이슈의 실측 표는 4.6.0과 4.6.1 실패, 4.6.2와 4.7.0
-정상으로 기록되어 있습니다.
+처음 정의되어 타입이 갈립니다. 4.6.0과 4.6.1에서는 실패했고, 4.6.2와 4.7.0에서는 정상 동작했습니다.
 
 ### 해결
 

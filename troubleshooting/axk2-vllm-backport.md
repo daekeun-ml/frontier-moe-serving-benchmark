@@ -1,17 +1,14 @@
 # A.X K2를 vLLM 0.26.0에서 돌리기 (이식 기록)
 
-`skt/A.X-K2`는 upstream vLLM에서 기동되지 않습니다. 모델 카드가 안내하는 SKT fork는
-vLLM **v0.23.0** 기반입니다. 이 저장소의 다른 7개 모델은 0.26.0에서 측정했으므로
-fork를 사용하면 세 release의 engine 차이가 모델 차이에 포함됩니다.
+8월에는 SKT가 vLLM 0.23.0용으로 공개한 A.X-K2 구현을 0.26.0에 옮겼습니다. 12월에는 0.34.0 컨테이너에서 희소 어텐션과 긴 입력 검색을 확인했습니다. [12월 설정과 결과](../models/ax-k2-fp8/README_ko.md)
 
-그래서 포크의 A.X K2 지원분만 0.26.0으로 옮겼습니다. 이 문서는 무엇을 옮겼고
-어떻게 검증했는지의 기록입니다.
+8월 환경에서 패치를 적용하는 명령입니다.
 
 ```bash
 bash scripts/patch-axk2-support.sh models/ax-k2-fp8/uv
 ```
 
-## 결론부터
+## 8월에 바꾼 항목
 
 | 항목 | 값 |
 |---|---|
@@ -77,9 +74,7 @@ AXK1에 매핑할 수도 없습니다. A.X K2의 attention 구조가 AXK1과 다
 | `configs/__init__.py` | 클래스→모듈 매핑, `__all__` (2줄) | `AXK2Config` import 실패 |
 | `model_arch_config_convertor.py` | MLA 판정 목록 2곳에 `"axk2"` | **오류 없이 일반 attention으로 fallback** |
 
-마지막 항목은 별도 검사가 필요합니다. `is_deepseek_mla()`가 False면 KV 캐시를 MLA latent가
-아니라 일반 방식으로 잡고, 오류 없이 다른 모델이 됩니다. 정상이면 `head_size`가
-576(`kv_lora_rank` 512 + `qk_rope_head_dim` 64)으로 나옵니다.
+`is_deepseek_mla()`가 `False`이면 일반 어텐션용 KV 캐시를 할당합니다. MLA 경로에서는 `head_size`가 576입니다(512 + 64).
 
 ## 0.26.0에서 되는 이유
 
@@ -163,8 +158,7 @@ DSA indexer decode path: use_flattening=False (next_n=1, indexer_cache=False)
 분리, tool calling 3가지를 확인합니다. gate나 indexer tensor가 무시되면 이 단계에서
 검증에 실패합니다.
 
-**4. 벤치마크가 재현되는가** 같은 구성을 2회 측정해 TPOT가 일치하는지 봅니다
-(실측 0.2~0.7% 일치).
+**4. 반복 측정** 같은 구성에서 두 번 실행했을 때 시나리오별 TPOT 차이는 0.2~0.7%였습니다.
 
 ## 첫 기동에는 kernel 준비 시간이 포함됩니다
 

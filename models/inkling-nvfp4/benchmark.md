@@ -1,13 +1,9 @@
 # Inkling-NVFP4 서빙 벤치마크
 
-> **요약**: NVFP4(4-bit) 체크포인트로 이 저장소 6개 모델 중 throughput과 tail latency가
-> 모두 가장 좋습니다(S3 c=32에서 2528.57 tok/s, 2위의 1.46배). MTP는 단일 요청에서만
-> +32.3% 이득이고 c=8부터 이미 -22.3%로 손해로 돌아서므로, 단일 사용자 경로 외에는
-> 끄는 편이 유리합니다. 주의할 점은 uv 경로에서 `scipy` 설치가 기동의 전제라는 것입니다.
+8월 측정에서 MTP를 끈 Inkling은 동시 요청 32개에서 2,528.57 tok/s를 기록했습니다. MTP를 켜면 단일 요청 처리량은 32.3% 늘고, 동시 요청 8개의 짧은 대화에서는 22.3% 줄었습니다.
 
 B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `max-model-len 131072`, `max-num-seqs 32`
-구성에서 실측했습니다. 서빙 구성과 플래그 근거는 [uv/serve.sh](uv/serve.sh)에
-항목별로 적어두었습니다.
+설정으로 측정했습니다. [8월 서버 설정](uv/serve.sh)
 
 측정 일자 2026-08-09(재측정), vLLM 0.26.0, uv 네이티브 경로, `--no-enable-prefix-caching`.
 
@@ -17,7 +13,7 @@ B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `max-model-len 131072`, `max-num-seq
 ## 결과
 
 두 구성의 측정 조건은 같습니다(vLLM 0.26.0, uv, `--no-enable-prefix-caching`,
-시나리오마다 폐기용 워밍업 런 선행). KV 캐시는 MTP off에서 2,102,897,
+시나리오마다 워밍업 후 측정). KV 캐시는 MTP off에서 2,102,897,
 on에서 1,820,280 토큰입니다.
 
 ### MTP off
@@ -85,7 +81,7 @@ TTFT p95/p50 비율입니다.
 | S4. 문서 요약 (c=8) | -5.5% | -15.3% (10.39 → 11.99) | 0.82 |
 | S5. 코드 생성 (c=8) | +21.3% | +17.3% (8.43 → 6.97) | 1.39 |
 
-TPOT는 낮을수록 좋으므로 `+`가 빨라진 것입니다. throughput과 TPOT가 전 시나리오에서
+TPOT 변화에서 `+`는 토큰당 시간이 줄었다는 뜻입니다. throughput과 TPOT가 전 시나리오에서
 같은 방향을 가리키므로 해석에 모호함이 없습니다.
 
 **c=8부터 이미 손해로 돌아섭니다**(다른 모델은 대개 c=8에서 이득이거나 소폭 손해).
@@ -113,7 +109,7 @@ S4의 총 tok/s가 큰 것은 입력 160,000토큰을 처리한 prefill throughp
 BF16 원본(`thinkingmachines/Inkling`)은 **1773.9 GiB**로 B200 8장 예산(1432 GiB)을
 넘어 단일 노드에 들어가지 않습니다. NVFP4는 551.3 GiB입니다.
 
-이것은 임시 우회가 아니라 공식 경로입니다. 레시피의 기본 `model_id` 자체가
+공식 레시피의 기본 `model_id`는
 `thinkingmachines/Inkling-NVFP4`이고 `vram_minimum_gb: 651`입니다. routed MoE expert
 matmul만 4-bit(group size 16)이고 attention, norm, sconv, shared expert, router,
 embedding, layer 0~1 dense MLP는 BF16으로 남습니다.

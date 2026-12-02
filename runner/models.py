@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-WEIGHTS_ROOT = Path("/opt/dlami/nvme/models")
+WEIGHTS_ROOT = Path(os.environ.get("MODELS_ROOT", "/opt/dlami/nvme/models")).resolve()
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,8 @@ class Model:
     # Models on the nightly wheel (torch 2.13). Their numbers are not directly
     # comparable with the stable 0.26.0 models.
     nightly: bool = False
+    # In-checkpoint or separate DSpark draft on the current image.
+    draft_tokens: int | None = None
 
     @property
     def root(self) -> Path:
@@ -41,6 +45,16 @@ class Model:
     def supports_spec_decoding(self) -> bool:
         return self.spec_switch is not None
 
+    def default_draft_tokens(self) -> int | None:
+        if self.draft_tokens is not None:
+            return self.draft_tokens
+        script = self.serve_script("uv")
+        if script.is_file():
+            match = re.search(r'^NUM_SPEC_TOKENS="\$\{NUM_SPEC_TOKENS:-(\d+)\}"', script.read_text(), re.M)
+            if match:
+                return int(match[1])
+        return None
+
     def spec_env(self, spec: str) -> dict[str, str]:
         """Env vars that turn speculative decoding on/off for this model.
 
@@ -59,6 +73,14 @@ class Model:
 # each serve.sh, and some of those predate the folder rename.
 # precision was read from each checkpoint's config, not inferred from its name.
 _MODELS: tuple[Model, ...] = (
+    Model("ergo-mxfp4", "ergo-mxfp4", WEIGHTS_ROOT / "Ergo",
+          "MXFP4 experts", "Amazon-FMR/Ergo", draft_tokens=8),
+    Model("deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017",
+          WEIGHTS_ROOT / "DeepSeek-V4.1-Flash-1017", "MXFP4 experts / MXFP8 dense",
+          "deepseek-ai/DeepSeek-V4.1-Flash-1017", draft_tokens=5),
+    Model("inkling-2-small-mxfp8", "inkling-2-small-mxfp8",
+          WEIGHTS_ROOT / "Inkling-2-Small-MXFP8", "MXFP8 experts",
+          "thinkingmachines/Inkling-2-Small-MXFP8", draft_tokens=7),
     Model(
         "glm-5.2-fp8",
         "glm-5.2-fp8",

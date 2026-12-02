@@ -1,0 +1,133 @@
+{
+  "inkling-nvfp4-stable": {
+    "model_key": "inkling-nvfp4",
+    "base_image": "vllm/vllm-openai@sha256:cf5b2fdd087eb4f6d261736967cc5cde974bd22ff4df50365f8fa419b6b4c484",
+    "revision": "42a75a99a40eb2ba1e0717db6357a0bf15205044",
+    "checked_at": "20261202T133106Z",
+    "passed": false,
+    "error": "Container exited. (Worker_TP0 pid=1210) ERROR 12-02 13:30:51 [multiproc_executor.py:1223] cutlass.cutlass_dsl.tvm_ffi_provider.CUDADialectError: | (Worker_TP5 pid=1213) ERROR 12-02 13:30:51 [multiproc_executor.py:1223] cutlass.cutlass_dsl.tvm_ffi_provider.CUDADialectError: | (Worker_TP7 pid=1215) ERROR 12-02 13:30:51 [multiproc_executor.py:1223] cutlass.cutlass_dsl.tvm_ffi_provider.CUDADialectError:\nLog: /home/ubuntu/frontier-moe-serving-benchmark/.logs/inkling-nvfp4-off-20261202T132120Z.log",
+    "error_class": "CUDADialectError",
+    "runtime_error": "cudaErrorIllegalAddress (700)",
+    "phase": "Engine warmup before the HTTP endpoint was ready",
+    "operation": "Inkling FA4 relative attention (inkling/nvidia/ops/fa4_rel_attention.py -> vllm/third_party/tml_fa4/interface.py)",
+    "next_profile": "Official nightly vLLM from the same dependency-corrected runtime family",
+    "verified_recovery": {
+      "version": "0.35.0rc1.dev16+g1b7ddf0ef",
+      "image": "sha256:38a90aa76bccd2befd45b5d299c0d207fa9d3377e03ad44de5e4a49205a4fd66",
+      "base_image": "vllm/vllm-openai@sha256:0d5aafe16c245f82963b5ca38eb8143d93be77798ba5d36f9cf1032e2e3fa6da",
+      "smoke": {
+        "answer": true,
+        "reasoning": true,
+        "tools": true
+      },
+      "measured_requests": 350,
+      "result_path": "models/inkling-nvfp4/bench-results-current-spec-off"
+    }
+  },
+  "ring-2.6-1t-fp8": {
+    "initial": "Chat completion with tools returned HTTP 400 under the original parserless configuration.",
+    "checkpoint_template": "<tool_call>name with <arg_key>/<arg_value> pairs",
+    "resolved_with": [
+      "--reasoning-parser",
+      "ling3",
+      "--tool-call-parser",
+      "ling3",
+      "--enable-auto-tool-choice"
+    ],
+    "verified_response": {
+      "name": "get_weather",
+      "arguments": {
+        "city": "서울"
+      }
+    },
+    "observed": "Verified with the model itself, followed by five complete text serving scenarios."
+  },
+  "k-exaone-2.0-nvfp4-compatibility": {
+    "source": "scripts/patch-exaone-lm-head.sh",
+    "check": "Using the official checkpoint quantization policy on vLLM 0.34.0, a blank prefix selects ModelOptLinearMethod and lm_head selects UnquantizedLinearMethod. The existing repository correction now supports the current constructor.",
+    "execution_scope": "Only the disposable container for K-EXAONE NVFP4.",
+    "verified_run": {
+      "vllm": "0.34.0",
+      "revision": "360716a7e9cb1161906061d23fb9c68fe3767d6c",
+      "patch_sha256": "ddf62a2921effb838dad7077ff13294e7c8cb9ed3684cb872461843f5b3394a6",
+      "backend_reported_by_engine": "FLASHINFER_TRTLLM NvFp4 MoE",
+      "math": true,
+      "reasoning": true,
+      "tools": true,
+      "measured_requests": 350,
+      "result_path": "models/k-exaone-2.0-nvfp4/bench-results-current-spec-off"
+    }
+  },
+  "ax-k2-fp8": {
+    "base_image": "vllm/vllm-openai@sha256:cf5b2fdd087eb4f6d261736967cc5cde974bd22ff4df50365f8fa419b6b4c484",
+    "stock_config_preflight": "The stock vLLM 0.34.0 engine config selected TransformersMoEForCausalLM for AXK2ForCausalLM.",
+    "architecture_requirement": "A.X K2 uses gated MLA with a top-2048 sparse indexer. The Transformers AXK2 attention passes its indices as a keyword; the generic vLLM attention adapter calls self_attn.forward(query, key, value) without that keyword.",
+    "native_source": "https://github.com/SKT-AI/vllm/tree/2146b39e34e1438b1e0b5e5f4aa4163fe95d909a",
+    "compatibility_patch": "scripts/patch-axk2-support.sh",
+    "native_source_sha256": {
+      "axk2.py": "2cf42d9f108bbfa5ae7fdb606e98fa7d99157c15fb273fa41205ef1d80ab9843",
+      "config.py": "13383a63ac0983b89adb477f00e3e4082bda326a53fa16ace977bd35af54d4e4"
+    },
+    "config_check": "Confirmed native model registration, vendor AXK2Config, index_topk=2048, moe_layer_freq=1 and sparse MLA model-type registration on 0.34.0 before GPU execution.",
+    "initial_native_gpu_run": {
+      "version": "0.34.0",
+      "weight_shards_loaded": 346,
+      "sparse_backend": "FLASH_ATTN_MLA_SPARSE_FA4",
+      "phase": "CUDA graph capture after weight load and compilation",
+      "runtime_error": "cudaErrorStreamCaptureIsolation (905) in SparseMLAIndexGroup._convert_once at compute_stream.wait_event(self.physical_topk_ready)",
+      "completed_at": "2026-12-02T14:17:04Z"
+    },
+    "sparse_index_port": "The 0.34 native MLA wrapper signals record_logical_topk_ready() after its indexer runs. The gated vendor wrapper now also records this producer event before the sparse attention side stream converts the indices.",
+    "compiled_retry": {
+      "finished_at": "2026-12-02T14:38:32Z",
+      "patch": "Native top-k event recorded",
+      "phase": "Memory profile with TorchInductor compilation",
+      "error": "CUDA_ERROR_INVALID_VALUE from cuPointerGetAttribute (device pointer not mapped) in generated Triton triton_poi_fused_mul_per_token_group_fp8_quant_packed_sigmoid_0",
+      "next_configuration": "--enforce-eager to disable torch.compile and CUDA graphs, with the native sparse attention and deep_gemm kernels retained"
+    },
+    "eager_verification": {
+      "revision": "52db6630c21d47cee9abdf126d121d4d3abefb33",
+      "math": true,
+      "reasoning": true,
+      "tools": true,
+      "sparse_retrieval": {
+        "passed": true,
+        "prompt_tokens": 7637,
+        "index_topk": 2048,
+        "expected": "VIOLET-9187",
+        "answer": "VIOLET-9187"
+      },
+      "status": "Stopped after functional verification and a slow warmup before a complete measured scenario. The engine log reported about 3.8 generated tokens/s for a single active request.",
+      "next_configuration": "Use CUDA graphs for decode only, without TorchInductor. Keep the same FP8 weights, model code and sparse index-ready event."
+    },
+    "verified_recovery": {
+      "vllm": "0.34.0",
+      "revision": "52db6630c21d47cee9abdf126d121d4d3abefb33",
+      "image": "sha256:ff9ed9ab6b35eee21bcaf8ccb021e8957dbe658ac6739939779ecde142f2e3ef",
+      "patch_sha256": "9fd8334574f4e90ce92a12ded96c14c11d8528984559223f9c6911c66733cd57",
+      "native_architecture": "AXK2ForCausalLM",
+      "sparse_attention_backend": "FLASH_ATTN_MLA_SPARSE_FA4",
+      "moe_backend": "deep_gemm",
+      "compilation_config": {
+        "mode": 0,
+        "cudagraph_mode": "FULL_DECODE_ONLY"
+      },
+      "full_decode_graph_shapes_captured": 15,
+      "smoke": {
+        "answer_ok": true,
+        "thinking_ok": true,
+        "tools_ok": true,
+        "sparse_retrieval": {
+          "passed": true,
+          "prompt_tokens": 7637,
+          "index_topk": 2048,
+          "expected": "VIOLET-9187",
+          "answer": "VIOLET-9187"
+        }
+      },
+      "measured_requests": 350,
+      "measured_output_tokens": 100000,
+      "result_path": "models/ax-k2-fp8/bench-results-current-spec-off"
+    }
+  }
+}

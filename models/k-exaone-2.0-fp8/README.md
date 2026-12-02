@@ -5,9 +5,18 @@
 This is a 750B-total, 37B-active, 78-layer MoE model using an FP8 E4M3
 block-[128,128] checkpoint.
 
-[Hugging Face](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8) | [Benchmark results and analysis](benchmark.md) | [Client example](client_example.py)
+[Hugging Face](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8) | [August results](benchmark.md) | [Client example](client_example.py)
 
-## Start the Server
+## December B200 commands
+
+Run either command from the repository root.
+
+- **Serve** `python3 -m runner current serve k-exaone-2.0-fp8`
+- **Benchmark** `python3 -m runner current bench k-exaone-2.0-fp8 --spec off`
+- **Results** vLLM `0.34.0` delivered 84.4 output tok/s with one request and 1,305.8 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
+- On the 40 long-input requests, p95 time to first token was 7,054.8 ms. A repeat after restarting the server measured 788.7 ms. [Repeat measurements](../../reports/2026-12-02-b200.md#k-exaone-fp8-장문-입력-재측정)
+
+## August environment and commands
 
 ```bash
 cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
@@ -21,7 +30,7 @@ python3 -m runner verify k-exaone-2.0-fp8            # Startup, correctness, and
 python3 -m runner bench k-exaone-2.0-fp8 --spec off  # Run the five benchmark scenarios
 ```
 
-## Speculative Decoding (MTP)
+### Speculative Decoding (MTP)
 
 MTP is disabled by default with one draft token. Set `SPEC_DECODING=1` to
 enable it.
@@ -31,7 +40,7 @@ SPEC_DECODING=1 bash uv/serve.sh                    # Enable MTP
 python3 -m runner bench k-exaone-2.0-fp8 --spec on  # Benchmark MTP
 ```
 
-## Notes
+### Notes
 
 - **This configuration uses vLLM nightly and PyTorch 2.13.** Stable vLLM
   0.26.0 registers `ExaoneMoEForCausalLM` and cannot interpret this
@@ -45,7 +54,7 @@ python3 -m runner bench k-exaone-2.0-fp8 --spec on  # Benchmark MTP
 - `CUDAGRAPH_MODE` is `FULL_DECODE_ONLY`. The model README warns of generation
   collapse on B200, so prefill graphs are excluded.
 
-## Configuration
+### Configuration
 
 | Item | Value |
 |---|---|
@@ -53,10 +62,4 @@ python3 -m runner bench k-exaone-2.0-fp8 --spec on  # Benchmark MTP
 | served-model-name | `k-exaone-2.0-fp8` |
 | Startup paths | uv, Docker (AWS DLC) |
 
-`uv/serve.sh` documents the reason for each flag. Defaults can be overridden
-with environment variables such as `MODEL_DIR`, `MAX_MODEL_LEN`,
-`MAX_NUM_SEQS`, `TP`, and `PORT`.
-
-Some model-card or recipe defaults were changed to keep measurement conditions
-consistent. Those changes and their rationale are also documented in
-`serve.sh`.
+See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.
