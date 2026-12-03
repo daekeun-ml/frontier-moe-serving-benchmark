@@ -11,7 +11,7 @@ For customers evaluating open-weight models, we compared GPU memory requirements
 - When choosing a decoding option, compare throughput and time to first token at 1, 8, and 32 concurrent requests (off / MTP / DSpark).
 - When deploying a model, look up fixes for known startup issues and use `runner current` to serve, verify, and benchmark it.
 
-[Models](#models) | [Scenarios](#scenarios) | [Model comparison results](#model-comparison-results) | [Getting started](#getting-started)
+[Models](#models) | [Scenarios](#scenarios) | [Throughput](#model-comparison-results) | [Single-request latency](#single-request-latency) | [Getting started](#getting-started)
 
 ## Models
 
@@ -47,6 +47,10 @@ For customers evaluating open-weight models, we compared GPU memory requirements
 
 ## Model comparison results
 
+[![Server-wide output throughput by model and workload, with off, MTP and DSpark side by side](images/throughput/throughput.png)](images/throughput/throughput.pdf)
+
+**Fig. 1.** Output throughput on eight NVIDIA B200 GPUs. Models are ordered by high-load throughput with speculative decoding off.
+
 - All 12 models ran on **8 NVIDIA B200 GPUs** ([benchmark report](reports/2026-12-02-b200.md)).
 - Nine models used **vLLM 0.34.0**, the [latest stable release as of 2026-12-02](https://github.com/vllm-project/vllm/releases/tag/v0.34.0).
 - **Ergo** used the Amazon build. **Both Inkling models** used vLLM 0.35 nightly ([build versions and images](reports/2026-12-02-environment.json)).
@@ -76,6 +80,76 @@ For customers evaluating open-weight models, we compared GPU memory requirements
 - Enabling DSpark for DeepSeek-V4.1-Flash-1017 raised S3 throughput by 8.9% and p95 time to first token from 189.4 ms to 1,345.3 ms. [Latency](reports/2026-12-02-b200.md#지연-시간-ms)
 - MTP runs include fixes for [Ring linear attention](models/ring-2.6-1t-fp8/README.md) and [BF16 draft loading in Inkling-NVFP4](models/inkling-nvfp4/README.md).
 - MTP draft tokens accepted/proposed: Ring-2.6-1T-FP8 37/117,352, K-EXAONE-2.0-FP8 2/117,354.
+
+## Single-request latency
+
+- 30 requests per model and decoding setting after warmup, one request at a time.
+- Input target of 200 tokens (208 to 451 after chat formatting, depending on the model). Output fixed at 200 tokens.
+- **TTFT** measures time to first token. **ITL** measures gaps between successive streamed chunks, which can contain multiple tokens. **E2EL** measures time from request start to response completion.
+- TTFT and E2EL percentiles use one observation per request. ITL percentiles pool all chunk intervals across the 30 requests.
+
+**off** | [MTP](images/latency/mtp.md) | [DSpark](images/latency/dspark.md)
+
+[![P50, P95 and P99 single-request TTFT, ITL and E2EL with speculative decoding off](images/latency/off.png)](images/latency/latency.pdf)
+
+**Fig. 2.** Single-request latency in milliseconds. Models are ordered by median E2EL with speculative decoding off. Each metric keeps the same scale across decoding settings.
+
+Table values are **off / MTP / DSpark**, in milliseconds. Lower is faster. `-` means unsupported.[^unsupported]
+
+<!-- latency tables -->
+
+### Time to first token (TTFT)
+
+| Model | P50 (ms) | P95 (ms) | P99 (ms) |
+|---|---:|---:|---:|
+| Amazon Ergo | [52.2](models/ergo-mxfp4/bench-results-spec-off/s1-single.json) / - / [46.0](models/ergo-mxfp4/bench-results-spec-on/s1-single.json) | 58.5 / - / 48.7 | 59.6 / - / 55.4 |
+| DeepSeek-V4.1-Flash-1017 | [22.1](models/deepseek-v4.1-flash-1017/bench-results-spec-off/s1-single.json) / - / [23.5](models/deepseek-v4.1-flash-1017/bench-results-spec-on/s1-single.json) | 24.7 / - / 24.4 | 25.7 / - / 25.7 |
+| Inkling-2-Small-MXFP8 | [32.4](models/inkling-2-small-mxfp8/bench-results-spec-off/s1-single.json) / - / [39.5](models/inkling-2-small-mxfp8/bench-results-spec-on/s1-single.json) | 34.0 / - / 41.0 | 35.5 / - / 41.2 |
+| GLM-5.2-FP8 | [32.6](models/glm-5.2-fp8/bench-results-current-spec-off/s1-single.json) / [38.3](models/glm-5.2-fp8/bench-results-current-mtp/s1-single.json) / [38.4](models/glm-5.2-fp8/bench-results-current-dspark/s1-single.json) | 33.6 / 41.2 / 39.2 | 50.0 / 57.5 / 45.7 |
+| DeepSeek-V4-Pro-FP8 | [37.6](models/deepseek-v4-pro-fp8/bench-results-current-spec-off/s1-single.json) / [45.2](models/deepseek-v4-pro-fp8/bench-results-current-mtp/s1-single.json) / [38.5](models/deepseek-v4-pro-fp8/bench-results-current-dspark/s1-single.json) | 43.1 / 46.2 / 46.7 | 49.6 / 56.7 / 46.8 |
+| MiMo-V2.5-Pro-FP8 | [52.4](models/mimo-2.5-pro-fp8/bench-results-current-spec-off/s1-single.json) / [57.2](models/mimo-2.5-pro-fp8/bench-results-current-mtp/s1-single.json) / - | 54.9 / 59.1 / - | 57.8 / 59.4 / - |
+| Ring-2.6-1T-FP8 | [204.4](models/ring-2.6-1t-fp8/bench-results-current-spec-off/s1-single.json) / [210.8](models/ring-2.6-1t-fp8/bench-results-current-mtp/s1-single.json) / - | 225.0 / 221.9 / - | 229.2 / 236.4 / - |
+| Inkling-NVFP4 | [30.9](models/inkling-nvfp4/bench-results-current-spec-off/s1-single.json) / [32.8](models/inkling-nvfp4/bench-results-current-mtp/s1-single.json) / - | 32.8 / 35.1 / - | 34.1 / 35.1 / - |
+| Nemotron-3-Ultra-BF16 | [34.8](models/nemotron-3-ultra-bf16/bench-results-current-spec-off/s1-single.json) / [41.6](models/nemotron-3-ultra-bf16/bench-results-current-mtp/s1-single.json) / - | 35.7 / 42.5 / - | 38.3 / 43.0 / - |
+| A.X-K2-FP8 | [252.0](models/ax-k2-fp8/bench-results-current-spec-off/s1-single.json) / - / [260.9](models/ax-k2-fp8/bench-results-current-dspark/s1-single.json) | 256.7 / - / 263.9 | 260.9 / - / 269.2 |
+| K-EXAONE-2.0-FP8 | [188.8](models/k-exaone-2.0-fp8/bench-results-current-spec-off/s1-single.json) / [189.5](models/k-exaone-2.0-fp8/bench-results-current-mtp/s1-single.json) / - | 198.2 / 204.7 / - | 199.3 / 217.0 / - |
+| K-EXAONE-2.0-NVFP4 | [119.0](models/k-exaone-2.0-nvfp4/bench-results-current-spec-off/s1-single.json) / [115.5](models/k-exaone-2.0-nvfp4/bench-results-current-mtp/s1-single.json) / - | 129.2 / 118.9 / - | 135.2 / 121.3 / - |
+
+### Inter-token latency (ITL)
+
+| Model | P50 (ms) | P95 (ms) | P99 (ms) |
+|---|---:|---:|---:|
+| Amazon Ergo | 9.97 / - / 12.47 | 10.05 / - / 12.74 | 10.11 / - / 12.87 |
+| DeepSeek-V4.1-Flash-1017 | 3.83 / - / 5.09 | 3.88 / - / 5.99 | 7.68 / - / 7.67 |
+| Inkling-2-Small-MXFP8 | 3.57 / - / 5.72 | 3.67 / - / 5.93 | 7.16 / - / 6.11 |
+| GLM-5.2-FP8 | 7.62 / 10.26 / 10.09 | 7.73 / 10.52 / 10.61 | 15.26 / 10.68 / 10.90 |
+| DeepSeek-V4-Pro-FP8 | 10.72 / 12.46 / 13.37 | 11.20 / 12.60 / 13.55 | 21.80 / 13.13 / 15.00 |
+| MiMo-V2.5-Pro-FP8 | 6.41 / 8.09 / - | 6.46 / 8.15 / - | 12.78 / 8.64 / - |
+| Ring-2.6-1T-FP8 | 11.13 / 13.04 / - | 11.20 / 13.11 / - | 33.40 / 39.15 / - |
+| Inkling-NVFP4 | 5.74 / 6.62 / - | 5.92 / 6.81 / - | 5.96 / 6.90 / - |
+| Nemotron-3-Ultra-BF16 | 5.62 / 9.13 / - | 11.23 / 9.52 / - | 11.27 / 9.99 / - |
+| A.X-K2-FP8 | 17.48 / - / 21.56 | 17.55 / - / 21.88 | 18.03 / - / 22.24 |
+| K-EXAONE-2.0-FP8 | 10.94 / 11.96 / - | 11.04 / 12.06 / - | 13.07 / 16.76 / - |
+| K-EXAONE-2.0-NVFP4 | 5.10 / 5.52 / - | 5.20 / 5.66 / - | 7.68 / 10.78 / - |
+
+### End-to-end latency (E2EL)
+
+| Model | P50 (ms) | P95 (ms) | P99 (ms) |
+|---|---:|---:|---:|
+| Amazon Ergo | 2,037.7 / - / 969.9 | 2,043.5 / - / 1,283.3 | 2,053.9 / - / 1,382.9 |
+| DeepSeek-V4.1-Flash-1017 | 785.4 / - / 479.4 | 789.3 / - / 586.5 | 793.9 / - / 637.1 |
+| Inkling-2-Small-MXFP8 | 736.6 / - / 532.3 | 740.2 / - / 726.4 | 743.3 / - / 763.5 |
+| GLM-5.2-FP8 | 1,547.1 / 748.4 / 865.0 | 1,558.9 / 945.2 / 1,211.5 | 1,570.0 / 1,024.4 / 1,315.3 |
+| DeepSeek-V4-Pro-FP8 | 2,192.0 / 1,283.1 / 1,228.9 | 2,199.6 / 1,343.2 / 1,421.9 | 2,206.4 / 1,351.1 / 1,458.3 |
+| MiMo-V2.5-Pro-FP8 | 1,321.8 / 995.5 / - | 1,324.4 / 1,059.6 / - | 1,328.3 / 1,120.0 / - |
+| Ring-2.6-1T-FP8 | 2,386.0 / 2,767.2 / - | 2,406.3 / 2,783.0 / - | 2,411.3 / 2,795.3 / - |
+| Inkling-NVFP4 | 1,166.8 / 855.3 / - | 1,170.8 / 921.4 / - | 1,174.6 / 933.0 / - |
+| Nemotron-3-Ultra-BF16 | 1,154.2 / 575.5 / - | 1,157.1 / 643.0 / - | 1,173.4 / 727.5 / - |
+| A.X-K2-FP8 | 3,732.4 / - / 2,203.9 | 3,737.9 / - / 2,687.1 | 3,741.6 / - / 3,082.5 |
+| K-EXAONE-2.0-FP8 | 2,370.7 / 2,574.0 / - | 2,380.2 / 2,593.1 / - | 2,380.9 / 2,605.5 / - |
+| K-EXAONE-2.0-NVFP4 | 1,137.0 / 837.6 / - | 1,151.4 / 895.6 / - | 1,156.3 / 908.1 / - |
+
+<!-- end latency tables -->
 
 ## Getting started
 
