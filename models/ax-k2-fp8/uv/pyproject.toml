@@ -42,8 +42,7 @@ build = [
 # ("CUDA compiler and CUDA toolkit headers are incompatible").
 #
 # Raise cutlass-dsl to 4.7.0. Version 4.6.0 pinned by vLLM 0.26.0 cannot compile
-# the FA4 SM100 split-KV kernel (vllm#51286). See item 9 in
-# troubleshooting/uv-native-setup-b200.md.
+# the FA4 SM100 split-KV kernel (vllm#51286).
 [tool.uv]
 override-dependencies = [
     "nvidia-cutlass-dsl==4.7.0",

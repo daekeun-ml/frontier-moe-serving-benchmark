@@ -1,59 +1,48 @@
-[English](README.md) | [**한국어**](README_ko.md)
+[English](README.md) | 한국어
 
 # K-EXAONE-2.0-NVFP4
 
-K-EXAONE 2.0의 NVFP4 group 16(ModelOpt) 변형입니다. 총 750B, active 37B 규모입니다.
+전체 750B, 토큰당 활성 37B인 K-EXAONE 2.0의 ModelOpt NVFP4 체크포인트입니다. 양자화 그룹 크기는 16이며 출력층은 BF16입니다.
 
-[Hugging Face](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4) | [8월 측정 결과](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4/tree/360716a7e9cb1161906061d23fb9c68fe3767d6c) | [실행 요건](../../README_ko.md#requirements) | [클라이언트 예제](client_example.py)
 
-## 12월 B200 실행
+## Docker 실행
 
-저장소 루트에서 실행합니다.
-
-- **서빙** `python3 -m runner current serve k-exaone-2.0-nvfp4`
-- **벤치마크** `python3 -m runner current bench k-exaone-2.0-nvfp4 --spec off`
-- **출력 처리량** vLLM `0.34.0`, 단일 요청 175.6 tok/s, 동시 요청 32개에서 2,699.9 tok/s. [12월 결과 JSON](bench-results-current-spec-off/)
-- `lm_head`를 BF16으로 로드하도록 컨테이너에 모델별 패치를 적용합니다. [출력층 패치](../../scripts/patch-exaone-lm-head.sh)
-
-## 8월 환경과 실행 방법
+저장소 루트에서 실행하세요. 다운로드 스크립트는 호스트의 `hf` 또는 `uvx`를 사용합니다.
 
 ```bash
-cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
-bash serve.sh           # 포트 8000
+MODEL_ID=LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4 REVISION=360716a7e9cb1161906061d23fb9c68fe3767d6c bash scripts/download.sh
+python3 -m runner current serve k-exaone-2.0-nvfp4
 ```
 
-저장소 루트에서 `runner`로 검증과 측정을 돌립니다.
+- vLLM `0.34.0`, TP8
+- API 요청의 `model` 값은 `k-exaone-2.0-nvfp4` (`http://127.0.0.1:8000/v1`)
+- 추측 디코딩 옵션은 off(기본값), MTP(초안 1토큰)
+
+컨테이너가 `lm_head`를 양자화 대상에서 제외하는 패치를 적용합니다. [출력층 패치](../../scripts/patch-exaone-lm-head.sh)
+
+## 검증과 벤치마크
+
+`serve`가 실행 중이면 `Ctrl+C`로 종료하세요. `verify`와 `bench`는 각각 서버를 시작합니다.
 
 ```bash
-python3 -m runner verify k-exaone-2.0-nvfp4            # 기동 + 정답 + tool calling
-python3 -m runner bench k-exaone-2.0-nvfp4 --spec off  # 5개 시나리오 측정
+python3 -m runner current verify k-exaone-2.0-nvfp4
+python3 -m runner current bench k-exaone-2.0-nvfp4
+python3 -m runner current bench k-exaone-2.0-nvfp4 --use-mtp
 ```
 
-### 추측 디코딩 (MTP)
+## 시나리오별 출력 처리량
 
-기본값은 MTP 비활성화(draft 1)입니다. 활성화하려면 `SPEC_DECODING=1`을 지정하세요.
+서버 전체가 초당 생성한 출력 토큰 수입니다. [12개 모델 비교](../../README_ko.md#모델-비교-결과)
 
-```bash
-SPEC_DECODING=1 bash uv/serve.sh                      # 켜기
-python3 -m runner bench k-exaone-2.0-nvfp4 --spec on  # 측정
-```
+| 시나리오 | 출력 tok/s (off / MTP / DSpark)[^unsupported] |
+|---|---:|
+| S1 단일 요청 | 175.6 / 240.6 / - |
+| S2 일반 대화 | 966.0 / 793.2 / - |
+| S3 고부하 | 2,699.9 / 1,565.2 / - |
+| S4 문서 요약 | 704.1 / 683.7 / - |
+| S5 코드 생성 | 1,070.6 / 1,142.3 / - |
 
-### 확인할 사항
+[^unsupported]: `-`는 이 모델의 현재 vLLM 설정에서 미지원.
 
-- **`lm_head` patch가 필요합니다.** vLLM `exaone_moe.py`가 `ParallelLMHead`에 `prefix`를
-  전달하지 않아 `lm_head`가 양자화되고 shape이 절반으로 줄어듭니다(3072 대 6144).
-  `setup.sh`가 patch를 적용하고 preflight가 누락을 검사합니다
-  ([근거](../../troubleshooting/uv-native-setup-b200.md#12-k-exaone-nvfp4가-lm_head-shape-불일치로-로드에-실패합니다)).
-- **vLLM nightly + torch 2.13을 씁니다.** FP8 변형과 같은 이유입니다.
-- MTP는 채택은 되지만(acceptance 38.9~51.8%) throughput 이득은 거의 없습니다. FP8 변형과 다른 점입니다.
-- KV 캐시가 이 저장소에서 가장 큽니다. 4-bit 양자화의 품질 손실은 측정하지 않았습니다.
-
-### 구성
-
-| 항목 | 값 |
-|---|---|
-| 파서 | `--tool-call-parser qwen3_xml`, `--reasoning-parser qwen3` |
-| served-model-name | `k-exaone-2.0-nvfp4` |
-| 기동 경로 | uv, Docker (AWS DLC) |
-
-환경변수와 플래그별 기본값은 [uv 실행 스크립트](uv/serve.sh)에서 확인할 수 있습니다.
+측정 원본은 [off](bench-results-current-spec-off/) / [MTP](bench-results-current-mtp/)에서 확인하세요.

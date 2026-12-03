@@ -1,58 +1,48 @@
-[English](README.md) | [**한국어**](README_ko.md)
+[English](README.md) | 한국어
 
 # Inkling-NVFP4
 
-총 975B, active 41B 규모의 multimodal MoE 모델입니다. Relative attention과 short
-convolution을 사용하며, NVFP4 group 16(ModelOpt) 체크포인트로 배포합니다.
+전체 975B, 토큰당 활성 41B인 멀티모달 MoE 모델입니다. 상대 위치 어텐션과 짧은 합성곱을 사용하며, 가중치는 ModelOpt NVFP4(그룹 크기 16) 형식입니다.
 
-[Hugging Face](https://huggingface.co/thinkingmachines/Inkling-NVFP4) | [8월 측정 결과](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/thinkingmachines/Inkling-NVFP4/tree/42a75a99a40eb2ba1e0717db6357a0bf15205044) | [실행 요건](../../README_ko.md#requirements) | [클라이언트 예제](client_example.py)
 
-## 12월 B200 실행
+## Docker 실행
 
-저장소 루트에서 실행합니다.
-
-- **서빙** `python3 -m runner current serve inkling-nvfp4`
-- **벤치마크** `python3 -m runner current bench inkling-nvfp4 --spec off`
-- **출력 처리량** vLLM `0.35.0rc1.dev16+g1b7ddf0ef`, 단일 요청 171.3 tok/s, 동시 요청 32개에서 2,869.4 tok/s. [12월 결과 JSON](bench-results-current-spec-off/)
-- 정식 0.34.0에서 FA4 상대 위치 어텐션 웜업 중 CUDA 오류 700이 발생해 0.35 nightly를 사용했습니다.
-
-## 8월 환경과 실행 방법
+저장소 루트에서 실행하세요. 다운로드 스크립트는 호스트의 `hf` 또는 `uvx`를 사용합니다.
 
 ```bash
-cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
-bash serve.sh           # 포트 8000
+MODEL_ID=thinkingmachines/Inkling-NVFP4 REVISION=42a75a99a40eb2ba1e0717db6357a0bf15205044 bash scripts/download.sh
+python3 -m runner current serve inkling-nvfp4
 ```
 
-저장소 루트에서 `runner`로 검증과 측정을 돌립니다.
+- vLLM `0.35.0rc1.dev16+g1b7ddf0ef`, TP8
+- API 요청의 `model` 값은 `inkling-nvfp4` (`http://127.0.0.1:8000/v1`)
+- 추측 디코딩 옵션은 off(기본값), MTP(초안 1토큰)
+
+vLLM 0.34.0의 FA4 워밍업에서 CUDA 오류 700이 발생해 0.35 nightly를 사용합니다. MTP를 켜면 체크포인트의 BF16 초안 층 8개 중 1개를 로드합니다. [MTP 패치](../../scripts/patch-inkling-mtp.sh)
+
+## 검증과 벤치마크
+
+`serve`가 실행 중이면 `Ctrl+C`로 종료하세요. `verify`와 `bench`는 각각 서버를 시작합니다.
 
 ```bash
-python3 -m runner verify inkling-nvfp4            # 기동 + 정답 + tool calling
-python3 -m runner bench inkling-nvfp4 --spec off  # 5개 시나리오 측정
+python3 -m runner current verify inkling-nvfp4
+python3 -m runner current bench inkling-nvfp4
+python3 -m runner current bench inkling-nvfp4 --use-mtp
 ```
 
-### 추측 디코딩 (MTP)
+## 시나리오별 출력 처리량
 
-기본값은 MTP 비활성화(draft 1)입니다. 활성화하려면 `SPEC_DECODING=1`을 지정하세요.
+서버 전체가 초당 생성한 출력 토큰 수입니다. [12개 모델 비교](../../README_ko.md#모델-비교-결과)
 
-```bash
-SPEC_DECODING=1 bash uv/serve.sh                 # 켜기
-python3 -m runner bench inkling-nvfp4 --spec on  # 측정
-```
+| 시나리오 | 출력 tok/s (off / MTP / DSpark)[^unsupported] |
+|---|---:|
+| S1 단일 요청 | 171.3 / 233.6 / - |
+| S2 일반 대화 | 1,001.3 / 1,284.1 / - |
+| S3 고부하 | 2,869.4 / 3,475.3 / - |
+| S4 문서 요약 | 702.7 / 800.8 / - |
+| S5 코드 생성 | 998.2 / 1,370.2 / - |
 
-### 확인할 사항
+[^unsupported]: `-`는 이 모델의 현재 vLLM 설정에서 미지원.
 
-- **BF16 원본은 8×B200에 들어가지 않습니다.** `thinkingmachines/Inkling`의 가중치는
-  1773.9 GiB이며, vLLM recipe도 NVFP4 체크포인트를 기본 경로로 안내합니다.
-- uv 경로에서는 `scipy`가 없으면 기동하지 않습니다. vision tower가 요구하는데 vLLM 의존성에는 없습니다.
-- vLLM 0.26.0은 draft 1개만 허용합니다. Recipe의 Blackwell 설정은 8개를 지정하지만,
-  이 버전에서는 `Inkling MTP currently supports exactly one speculative token` 오류가 발생합니다.
-
-### 구성
-
-| 항목 | 값 |
-|---|---|
-| 파서 | `--tool-call-parser inkling`, `--reasoning-parser inkling`, `--tokenizer-mode inkling` |
-| served-model-name | `inkling-nvfp4` |
-| 기동 경로 | uv, Docker (AWS DLC) |
-
-환경변수와 플래그별 기본값은 [uv 실행 스크립트](uv/serve.sh)에서 확인할 수 있습니다.
+측정 원본은 [off](bench-results-current-spec-off/) / [MTP](bench-results-current-mtp/)에서 확인하세요.

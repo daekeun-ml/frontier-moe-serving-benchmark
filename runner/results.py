@@ -77,6 +77,22 @@ def load(result_dir: Path) -> list[Result]:
     return rows
 
 
+def decoding_method(meta: dict) -> str | None:
+    if method := meta.get("decoding_method"):
+        return method
+    args = meta.get("engine_args", [])
+    if "--speculative-config" in args:
+        return json.loads(args[args.index("--speculative-config") + 1])["method"]
+    if meta.get("spec") == "off":
+        return "off"
+    env = meta.get("serve_env") or {}
+    if "SPEC_DECODING" in env:
+        return "mtp" if env["SPEC_DECODING"] == "1" else "off"
+    if "NO_SPEC_DECODING" in env:
+        return "off" if env["NO_SPEC_DECODING"] == "1" else "mtp"
+    return None
+
+
 def _fmt(v: object, digits: int = 2) -> str:
     if isinstance(v, (int, float)):
         return f"{v:.{digits}f}"
@@ -136,7 +152,8 @@ def summary(rows: list[Result], label: str | None = None) -> str:
     if meta:
         kv = meta.get("kv_cache_size")
         kv_text = f"{kv:,}" if kv is not None else "?"
-        spec = f"spec={meta['spec']} / " if "spec" in meta else ""
+        method = decoding_method(meta)
+        spec = f"{method} / " if method else ""
         out.append(
             f"측정 조건: vLLM {meta.get('vllm_version', '?')} / {meta.get('mode', '?')} / "
             f"KV {kv_text} / {spec}env {meta.get('serve_env') or '-'} / "
@@ -195,7 +212,8 @@ def compare(a_dir: Path, b_dir: Path, a_label: str = "A", b_label: str = "B") ->
     for meta_dir, meta_label in ((a, a_label), (b, b_label)):
         first = next(iter(meta_dir.values())).meta
         if first:
-            spec = f"spec={first['spec']} " if "spec" in first else ""
+            method = decoding_method(first)
+            spec = f"{method} " if method else ""
             out.append(
                 f"- {meta_label}: vLLM {first.get('vllm_version', '?')} "
                 f"{spec}env={first.get('serve_env') or '-'} warmup={first.get('warmup')} "

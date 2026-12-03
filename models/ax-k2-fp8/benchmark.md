@@ -1,6 +1,8 @@
-# A.X-K2-FP8 (688B-A33B) 서빙 벤치마크
+# A.X-K2-FP8 (688B-A33B) 서빙 벤치마크 (2026년 8월)
 
-8월에는 SKT의 A.X-K2 구현을 vLLM 0.26.0에 이식해 실행했습니다. KV 캐시는 972,672토큰이었고 추측 디코딩은 사용하지 않았습니다. [이식 기록](../../troubleshooting/axk2-vllm-backport.md)
+[현재 Docker 실행 방법과 측정 결과](README_ko.md) | [12개 모델 비교](../../README_ko.md#모델-비교-결과)
+
+8월에는 SKT의 A.X-K2 구현을 vLLM 0.26.0에 이식해 실행했습니다. KV 캐시는 972,672토큰이었고 추측 디코딩은 사용하지 않았습니다. [이식 패치](../../scripts/patch-axk2-support.sh)
 
 B200 ×8 (183 GiB, NVLink 풀메시), TP=8, `max-model-len 131072`, `max-num-seqs 32`
 설정으로 측정했습니다. [8월 서버 설정](uv/serve.sh)
@@ -35,7 +37,7 @@ KV 캐시 972,672 토큰입니다(MTP가 없어 단일 구성).
 
 | 시나리오 | 요청/s | 출력 tok/s | TTFT p50 | TTFT p95 | TPOT p50 | ITL p50 | E2EL p50 |
 |---|---|---|---|---|---|---|---|
-| S1. 단일 사용자 | 0.40 | 79.07 | 199 | 226 | 11.69 | 11.68 | 2525 |
+| S1. 단일 요청 | 0.40 | 79.07 | 199 | 226 | 11.69 | 11.68 | 2525 |
 | S2. 일반 대화 (c=8) | 2.12 | 423.13 | 705 | 858 | 15.31 | 15.32 | 3796 |
 | S3. 높은 부하 (c=32) | 6.32 | 1263.46 | 403 | 436 | 23.38 | 23.54 | 5071 |
 | S4. 문서 요약 (c=8) | 2.00 | 299.65 | 1027 | 1465 | 19.90 | 16.01 | 3994 |
@@ -154,4 +156,4 @@ MoE 백엔드는 `deep_gemm`으로 고정합니다. 블록 스케일 FP8이고, 
 - [skt/A.X-K2](https://huggingface.co/skt/A.X-K2) (모델 카드)
 - [SKT-AI/A.X-K2](https://github.com/SKT-AI/A.X-K2) (운영 상세)
 - [A.X K2 Technical Report](https://github.com/SKT-AI/A.X-K2/blob/main/A_X_K2_Tech_Report.pdf)
-- 이식 상세: [axk2-vllm-backport.md](../../troubleshooting/axk2-vllm-backport.md)
+- [SKT의 vLLM 모델 구현](https://github.com/SKT-AI/vllm/tree/axk2-v0.23.0)

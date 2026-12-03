@@ -1,57 +1,46 @@
-[English](README.md) | [**한국어**](README_ko.md)
+[English](README.md) | 한국어
 
 # MiMo-V2.5-Pro-FP8
 
-총 1.02T, active 42B 규모의 MoE 모델입니다. Full attention과 SWA 128을 6:1로
-구성한 hybrid attention과 FP8 e4m3 block [128,128] 체크포인트를 사용합니다.
+전체 1.02T, 토큰당 활성 42B인 MoE 모델입니다. 전체 어텐션과 128토큰 슬라이딩 윈도 어텐션을 조합하며 FP8 E4M3 가중치(128 × 128 블록)를 사용합니다.
 
-[Hugging Face](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro) | [8월 측정 결과](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro/tree/c3b82a1356f9b15a1b903d7840f5277ce5944e70) | [실행 요건](../../README_ko.md#requirements) | [클라이언트 예제](client_example.py)
 
-## 12월 B200 실행
+## Docker 실행
 
-저장소 루트에서 실행합니다.
-
-- **서빙** `python3 -m runner current serve mimo-2.5-pro-fp8`
-- **벤치마크** `python3 -m runner current bench mimo-2.5-pro-fp8 --spec off`
-- **출력 처리량** vLLM `0.34.0`, 단일 요청 151.2 tok/s, 동시 요청 32개에서 1,980.1 tok/s. [12월 결과 JSON](bench-results-current-spec-off/)
-
-## 8월 환경과 실행 방법
+저장소 루트에서 실행하세요. 다운로드 스크립트는 호스트의 `hf` 또는 `uvx`를 사용합니다.
 
 ```bash
-cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
-bash serve.sh           # 포트 8000
+MODEL_ID=XiaomiMiMo/MiMo-V2.5-Pro REVISION=c3b82a1356f9b15a1b903d7840f5277ce5944e70 bash scripts/download.sh
+python3 -m runner current serve mimo-2.5-pro-fp8
 ```
 
-저장소 루트에서 `runner`로 검증과 측정을 돌립니다.
+- vLLM `0.34.0`, TP8
+- API 요청의 `model` 값은 `mimo-v2.5-pro` (`http://127.0.0.1:8000/v1`)
+- 추측 디코딩 옵션은 off(기본값), MTP(초안 1토큰)
+
+## 검증과 벤치마크
+
+`serve`가 실행 중이면 `Ctrl+C`로 종료하세요. `verify`와 `bench`는 각각 서버를 시작합니다.
 
 ```bash
-python3 -m runner verify mimo-2.5-pro-fp8            # 기동 + 정답 + tool calling
-python3 -m runner bench mimo-2.5-pro-fp8 --spec off  # 5개 시나리오 측정
+python3 -m runner current verify mimo-2.5-pro-fp8
+python3 -m runner current bench mimo-2.5-pro-fp8
+python3 -m runner current bench mimo-2.5-pro-fp8 --use-mtp
 ```
 
-### 추측 디코딩 (MTP)
+## 시나리오별 출력 처리량
 
-기본값은 MTP 비활성화(draft 1)입니다. 활성화하려면 `SPEC_DECODING=1`을 지정하세요.
+서버 전체가 초당 생성한 출력 토큰 수입니다. [12개 모델 비교](../../README_ko.md#모델-비교-결과)
 
-```bash
-SPEC_DECODING=1 bash uv/serve.sh                    # 켜기
-python3 -m runner bench mimo-2.5-pro-fp8 --spec on  # 측정
-```
+| 시나리오 | 출력 tok/s (off / MTP / DSpark)[^unsupported] |
+|---|---:|
+| S1 단일 요청 | 151.2 / 200.2 / - |
+| S2 일반 대화 | 764.5 / 952.4 / - |
+| S3 고부하 | 1,980.1 / 2,236.7 / - |
+| S4 문서 요약 | 494.1 / 578.8 / - |
+| S5 코드 생성 | 796.3 / 1,054.5 / - |
 
-### 확인할 사항
+[^unsupported]: `-`는 이 모델의 현재 vLLM 설정에서 미지원.
 
-- `MAX_MODEL_LEN` 기본값이 `auto`(1M)입니다. hybrid attention 덕분에 1M에서도 KV 예산이 넉넉합니다.
-- `GPU_UTIL` 기본값이 0.95로 다른 모델(0.9)보다 높습니다.
-- `nvidia-cutlass-dsl` 4.6.0에서는 서버 기동이 실패합니다. `pyproject.toml`에서
-  4.7.0으로 override해야 합니다
-  ([근거](../../troubleshooting/uv-native-setup-b200.md#9-nvidia-cutlass-dsl-버전을-올려야-합니다-460-회귀)).
-
-### 구성
-
-| 항목 | 값 |
-|---|---|
-| 파서 | `--tool-call-parser mimo`, `--reasoning-parser mimo` |
-| served-model-name | `mimo-v2.5-pro` |
-| 기동 경로 | uv, Docker (AWS DLC) |
-
-환경변수와 플래그별 기본값은 [uv 실행 스크립트](uv/serve.sh)에서 확인할 수 있습니다.
+측정 원본은 [off](bench-results-current-spec-off/) / [MTP](bench-results-current-mtp/)에서 확인하세요.

@@ -76,9 +76,8 @@ fi
 # NVFP4 fails to load without a vLLM patch.
 #   RuntimeError: The size of tensor a (3072) must match the size of tensor b (6144)
 # exaone_moe.py does not pass a prefix to ParallelLMHead, so lm_head in
-# exclude_modules is ignored and quantized. See item 12 in
-# troubleshooting/uv-native-setup-b200.md. The host patch does not affect vLLM
-# inside the container, so apply it again here.
+# exclude_modules is ignored and the output layer is quantized. Apply the
+# prefix fix to the copy of vLLM inside this container.
 lm_head_patch='
     F=$(python3 -c "import vllm.model_executor.models.exaone_moe as m; print(m.__file__)")
     if ! grep -q "prefix=maybe_prefix(prefix, \"lm_head\")" "$F"; then

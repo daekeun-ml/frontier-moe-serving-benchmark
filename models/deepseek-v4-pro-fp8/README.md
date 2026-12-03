@@ -1,59 +1,51 @@
-[**English**](README.md) | [Korean](README_ko.md)
+English | [한국어](README_ko.md)
 
 # DeepSeek-V4-Pro-FP8
 
-This is a 1.6T-total, 49B-active MoE model. It compresses attention with CSA
-and HCA and uses an FP8 E4M3 block-[128,128] checkpoint.
+This MoE model has 1.6T total and 49B active parameters per token. CSA and HCA compress the KV cache. The runner combines TP8 with expert parallelism.
 
-[Hugging Face](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro) | [August results](benchmark.md) | [Client example](client_example.py)
+[Hugging Face](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro/tree/b5968e9190ef611bbf34a7229255be88a0e937c1) | [Requirements](../../README.md#requirements) | [Client example](client_example.py)
 
-## December B200 commands
+## Run with Docker
 
-Run either command from the repository root.
-
-- **Serve** `python3 -m runner current serve deepseek-v4-pro-fp8`
-- **Benchmark** `python3 -m runner current bench deepseek-v4-pro-fp8 --spec off`
-- **Results** vLLM `0.34.0` delivered 91.2 output tok/s with one request and 1,941.5 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
-
-## August environment and commands
+Run from the repository root. The download script uses `hf` or `uvx` on the host.
 
 ```bash
-cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
-bash serve.sh           # Port 8000
+MODEL_ID=deepseek-ai/DeepSeek-V4-Pro REVISION=b5968e9190ef611bbf34a7229255be88a0e937c1 bash scripts/download.sh
+python3 -m runner current serve deepseek-v4-pro-fp8
 ```
 
-Run validation and benchmarks with `runner` from the repository root.
+- vLLM `0.34.0`, TP8
+- Use the API model name `deepseek-v4-pro` (`http://127.0.0.1:8000/v1`)
+- Decoding options are off (default), MTP (2 draft tokens), DSpark (7 draft tokens)
+
+DSpark uses `deepseek-ai/DeepSeek-V4-Pro-DSpark`, which bundles the backbone and draft.
 
 ```bash
-python3 -m runner verify deepseek-v4-pro-fp8            # Startup, correctness, and tool calling
-python3 -m runner bench deepseek-v4-pro-fp8 --spec off  # Run the five benchmark scenarios
+MODEL_ID=deepseek-ai/DeepSeek-V4-Pro-DSpark REVISION=7c09739fd136abfb70a49ec334157f65f45b52cd bash scripts/download.sh
 ```
 
-### Speculative Decoding (MTP)
+## Verify and benchmark
 
-MTP is disabled by default with two draft tokens. Set `SPEC_DECODING=1` to
-enable it.
+Stop `serve` with `Ctrl+C` first. Both `verify` and `bench` start their own server.
 
 ```bash
-SPEC_DECODING=1 bash uv/serve.sh                       # Enable MTP
-python3 -m runner bench deepseek-v4-pro-fp8 --spec on  # Benchmark MTP
+python3 -m runner current verify deepseek-v4-pro-fp8
+python3 -m runner current bench deepseek-v4-pro-fp8
+python3 -m runner current bench deepseek-v4-pro-fp8 --use-mtp
+python3 -m runner current bench deepseek-v4-pro-fp8 --use-dspark
 ```
 
-### Notes
+## Output throughput by scenario
 
-- This is the only model in the repository that also uses expert parallelism
-  (`--enable-expert-parallel`).
-- The MoE backend is `deep_gemm_mega_moe`, as specified by vLLM's Blackwell
-  recipe.
-- Its KV cost per token is the lowest in the set, but the large weights leave
-  a relatively small total KV budget.
+Throughput is the total number of output tokens the server generates per second. [Compare all 12 models](../../README.md#model-comparison-results)
 
-### Configuration
+| Scenario | Output tok/s (off / MTP / DSpark) |
+|---|---:|
+| S1 single request | 91.2 / 156.9 / 167.4 |
+| S2 chat | 630.9 / 920.4 / 696.0 |
+| S3 high load | 1,941.5 / 2,581.6 / 1,238.6 |
+| S4 document summarization | 454.6 / 480.7 / 511.3 |
+| S5 code generation | 638.3 / 991.7 / 982.4 |
 
-| Item | Value |
-|---|---|
-| Parsers | `--tool-call-parser deepseek_v4`, `--reasoning-parser deepseek_v4`, `--tokenizer-mode deepseek` |
-| served-model-name | `deepseek-v4-pro` |
-| Startup paths | uv, Docker (AWS DLC) |
-
-See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.
+Saved runs ([off](bench-results-current-spec-off/) / [MTP](bench-results-current-mtp/) / [DSpark](bench-results-current-dspark/)).

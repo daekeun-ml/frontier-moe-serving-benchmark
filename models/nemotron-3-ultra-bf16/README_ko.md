@@ -1,55 +1,46 @@
-[English](README.md) | [**한국어**](README_ko.md)
+[English](README.md) | 한국어
 
 # Nemotron-3-Ultra-550B-BF16
 
-총 550B, active 55B 규모의 hybrid Transformer-Mamba MoE 모델입니다. BF16 체크포인트를
-사용합니다.
+전체 550B, 토큰당 활성 55B인 BF16 MoE 모델입니다. Transformer와 Mamba 층을 함께 쓰며, KV 캐시는 FP8, Mamba 상태 캐시는 FP32로 설정합니다.
 
-[Hugging Face](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16) | [8월 측정 결과](benchmark.md) | [클라이언트 예제](client_example.py)
+[Hugging Face](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16/tree/77df655d5e9f8362164ed14dd8b48f8bce657498) | [실행 요건](../../README_ko.md#requirements) | [클라이언트 예제](client_example.py)
 
-## 12월 B200 실행
+## Docker 실행
 
-저장소 루트에서 실행합니다.
-
-- **서빙** `python3 -m runner current serve nemotron-3-ultra-bf16`
-- **벤치마크** `python3 -m runner current bench nemotron-3-ultra-bf16 --spec off`
-- **출력 처리량** vLLM `0.34.0`, 단일 요청 173.0 tok/s, 동시 요청 32개에서 2,081.0 tok/s. [12월 결과 JSON](bench-results-current-spec-off/)
-
-## 8월 환경과 실행 방법
+저장소 루트에서 실행하세요. 다운로드 스크립트는 호스트의 `hf` 또는 `uvx`를 사용합니다.
 
 ```bash
-cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드
-bash serve.sh           # 포트 8000
+MODEL_ID=nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16 REVISION=77df655d5e9f8362164ed14dd8b48f8bce657498 bash scripts/download.sh
+python3 -m runner current serve nemotron-3-ultra-bf16
 ```
 
-저장소 루트에서 `runner`로 검증과 측정을 돌립니다.
+- vLLM `0.34.0`, TP8
+- API 요청의 `model` 값은 `nemotron-3-ultra` (`http://127.0.0.1:8000/v1`)
+- 추측 디코딩 옵션은 off(기본값), MTP(초안 5토큰)
+
+## 검증과 벤치마크
+
+`serve`가 실행 중이면 `Ctrl+C`로 종료하세요. `verify`와 `bench`는 각각 서버를 시작합니다.
 
 ```bash
-python3 -m runner verify nemotron-3-ultra-bf16            # 기동 + 정답 + tool calling
-python3 -m runner bench nemotron-3-ultra-bf16 --spec off  # 5개 시나리오 측정
+python3 -m runner current verify nemotron-3-ultra-bf16
+python3 -m runner current bench nemotron-3-ultra-bf16
+python3 -m runner current bench nemotron-3-ultra-bf16 --use-mtp
 ```
 
-### 추측 디코딩 (MTP)
+## 시나리오별 출력 처리량
 
-기본값은 MTP 활성화(draft 5)입니다. 비활성화하려면 `SPEC_DECODING=0`을 지정하세요.
+서버 전체가 초당 생성한 출력 토큰 수입니다. [12개 모델 비교](../../README_ko.md#모델-비교-결과)
 
-```bash
-SPEC_DECODING=0 bash uv/serve.sh                          # 끄기
-python3 -m runner bench nemotron-3-ultra-bf16 --spec off  # 측정
-```
+| 시나리오 | 출력 tok/s (off / MTP / DSpark)[^unsupported] |
+|---|---:|
+| S1 단일 요청 | 173.0 / 346.4 / - |
+| S2 일반 대화 | 848.6 / 1,252.4 / - |
+| S3 고부하 | 2,081.0 / 3,003.0 / - |
+| S4 문서 요약 | 548.8 / 719.8 / - |
+| S5 코드 생성 | 976.6 / 2,499.3 / - |
 
-### 확인할 사항
+[^unsupported]: `-`는 이 모델의 현재 vLLM 설정에서 미지원.
 
-- **B200이 공식 검증된 유일한 모델입니다.** 레시피 YAML에 `hardware: b200: verified`가 있습니다.
-- 8월에는 `--max-num-seqs 16`으로 설정해 동시에 들어온 요청 32개 중 16개가 기다렸습니다.
-- 이 실험에서는 MTP 이득이 가장 크고 손실이 가장 작았습니다. 따라서 기본값을 활성화했습니다.
-
-### 구성
-
-| 항목 | 값 |
-|---|---|
-| 파서 | `--tool-call-parser qwen3_coder`, `--reasoning-parser nemotron_v3` |
-| served-model-name | `nemotron-3-ultra` |
-| 기동 경로 | uv, Docker (AWS DLC) |
-
-환경변수와 플래그별 기본값은 [uv 실행 스크립트](uv/serve.sh)에서 확인할 수 있습니다.
+측정 원본은 [off](bench-results-current-spec-off/) / [MTP](bench-results-current-mtp/)에서 확인하세요.

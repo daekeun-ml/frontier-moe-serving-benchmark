@@ -49,7 +49,7 @@ build = [
 # toolkit headers are incompatible"). This is the same issue and fix as stable.
 #
 # Raise cutlass-dsl to 4.7.0. Nightly's 4.6.0 pin cannot compile the FA4 SM100
-# split-KV kernel (vllm#51286). See troubleshooting/uv-native-setup-b200.md.
+# split-KV kernel (vllm#51286).
 [tool.uv]
 override-dependencies = [
     "nvidia-cuda-runtime==13.3.29",

@@ -1,63 +1,48 @@
-[**English**](README.md) | [Korean](README_ko.md)
+English | [한국어](README_ko.md)
 
 # Inkling-NVFP4
 
-This is a 975B-total, 41B-active multimodal MoE model. It uses relative
-attention and short convolution and is distributed as an NVFP4 group-16
-(ModelOpt) checkpoint.
+This multimodal MoE model has 975B total and 41B active parameters per token. It uses relative attention, short convolutions, and ModelOpt NVFP4 weights with a group size of 16.
 
-[Hugging Face](https://huggingface.co/thinkingmachines/Inkling-NVFP4) | [August results](benchmark.md) | [Client example](client_example.py)
+[Hugging Face](https://huggingface.co/thinkingmachines/Inkling-NVFP4/tree/42a75a99a40eb2ba1e0717db6357a0bf15205044) | [Requirements](../../README.md#requirements) | [Client example](client_example.py)
 
-## December B200 commands
+## Run with Docker
 
-Run either command from the repository root.
-
-- **Serve** `python3 -m runner current serve inkling-nvfp4`
-- **Benchmark** `python3 -m runner current bench inkling-nvfp4 --spec off`
-- **Results** vLLM `0.35.0rc1.dev16+g1b7ddf0ef` delivered 171.3 output tok/s with one request and 2,869.4 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
-- The FA4 relative-attention warmup failed on 0.34.0 with CUDA error 700. The benchmark used the 0.35 nightly.
-
-## August environment and commands
+Run from the repository root. The download script uses `hf` or `uvx` on the host.
 
 ```bash
-cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
-bash serve.sh           # Port 8000
+MODEL_ID=thinkingmachines/Inkling-NVFP4 REVISION=42a75a99a40eb2ba1e0717db6357a0bf15205044 bash scripts/download.sh
+python3 -m runner current serve inkling-nvfp4
 ```
 
-Run validation and benchmarks with `runner` from the repository root.
+- vLLM `0.35.0rc1.dev16+g1b7ddf0ef`, TP8
+- Use the API model name `inkling-nvfp4` (`http://127.0.0.1:8000/v1`)
+- Decoding options are off (default), MTP (1 draft token)
+
+The 0.35 nightly fixes CUDA error 700 during FA4 warmup on 0.34.0. MTP loads one of the checkpoint’s eight BF16 draft layers. [MTP patch](../../scripts/patch-inkling-mtp.sh)
+
+## Verify and benchmark
+
+Stop `serve` with `Ctrl+C` first. Both `verify` and `bench` start their own server.
 
 ```bash
-python3 -m runner verify inkling-nvfp4            # Startup, correctness, and tool calling
-python3 -m runner bench inkling-nvfp4 --spec off  # Run the five benchmark scenarios
+python3 -m runner current verify inkling-nvfp4
+python3 -m runner current bench inkling-nvfp4
+python3 -m runner current bench inkling-nvfp4 --use-mtp
 ```
 
-### Speculative Decoding (MTP)
+## Output throughput by scenario
 
-MTP is disabled by default with one draft token. Set `SPEC_DECODING=1` to
-enable it.
+Throughput is the total number of output tokens the server generates per second. [Compare all 12 models](../../README.md#model-comparison-results)
 
-```bash
-SPEC_DECODING=1 bash uv/serve.sh                 # Enable MTP
-python3 -m runner bench inkling-nvfp4 --spec on  # Benchmark MTP
-```
+| Scenario | Output tok/s (off / MTP / DSpark)[^unsupported] |
+|---|---:|
+| S1 single request | 171.3 / 233.6 / - |
+| S2 chat | 1,001.3 / 1,284.1 / - |
+| S3 high load | 2,869.4 / 3,475.3 / - |
+| S4 document summarization | 702.7 / 800.8 / - |
+| S5 code generation | 998.2 / 1,370.2 / - |
 
-### Notes
+[^unsupported]: `-` means unsupported for this model in the current vLLM runtime.
 
-- **The BF16 source checkpoint does not fit on 8xB200.**
-  `thinkingmachines/Inkling` contains 1,773.9 GiB of weights, and the vLLM
-  recipe also directs Blackwell users to the NVFP4 checkpoint.
-- The uv path requires `scipy` to start. The vision tower needs it, but it is
-  not included in vLLM's dependencies.
-- vLLM 0.26.0 allows exactly one draft token. The Blackwell recipe specifies
-  eight, but this version fails with
-  `Inkling MTP currently supports exactly one speculative token`.
-
-### Configuration
-
-| Item | Value |
-|---|---|
-| Parsers | `--tool-call-parser inkling`, `--reasoning-parser inkling`, `--tokenizer-mode inkling` |
-| served-model-name | `inkling-nvfp4` |
-| Startup paths | uv, Docker (AWS DLC) |
-
-See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.
+Saved runs ([off](bench-results-current-spec-off/) / [MTP](bench-results-current-mtp/)).

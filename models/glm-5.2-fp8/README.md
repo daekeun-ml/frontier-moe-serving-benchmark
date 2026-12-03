@@ -1,56 +1,51 @@
-[**English**](README.md) | [Korean](README_ko.md)
+English | [한국어](README_ko.md)
 
 # GLM-5.2-FP8
 
-This is a 743B-total, 39B-active MoE model with 78 MLA layers and an FP8 E4M3
-block-[128,128] checkpoint.
+This MoE model has 743B total and 39B active parameters per token. Its 78 MLA layers use block-scaled FP8 E4M3 weights (128 × 128) and an FP8 KV cache.
 
-[Hugging Face](https://huggingface.co/zai-org/GLM-5.2-FP8) | [August results](benchmark.md) | [Client example](client_example.py)
+[Hugging Face](https://huggingface.co/zai-org/GLM-5.2-FP8/tree/f33c6dc501ee5a2c7e35155653b1b1abbc320951) | [Requirements](../../README.md#requirements) | [Client example](client_example.py)
 
-## December B200 commands
+## Run with Docker
 
-Run either command from the repository root.
-
-- **Serve** `python3 -m runner current serve glm-5.2-fp8`
-- **Benchmark** `python3 -m runner current bench glm-5.2-fp8 --spec off`
-- **Results** vLLM `0.34.0` delivered 129.1 output tok/s with one request and 1,900.5 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
-
-## August environment and commands
+Run from the repository root. The download script uses `hf` or `uvx` on the host.
 
 ```bash
-cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
-bash serve.sh           # Port 8000
+MODEL_ID=zai-org/GLM-5.2-FP8 REVISION=f33c6dc501ee5a2c7e35155653b1b1abbc320951 bash scripts/download.sh
+python3 -m runner current serve glm-5.2-fp8
 ```
 
-Run validation and benchmarks with `runner` from the repository root.
+- vLLM `0.34.0`, TP8
+- Use the API model name `glm-5.2-fp8` (`http://127.0.0.1:8000/v1`)
+- Decoding options are off (default), MTP (5 draft tokens), DSpark (7 draft tokens)
+
+DSpark uses the separate `RedHatAI/GLM-5.2-speculator.dspark` draft.
 
 ```bash
-python3 -m runner verify glm-5.2-fp8            # Startup, correctness, and tool calling
-python3 -m runner bench glm-5.2-fp8 --spec off  # Run the five benchmark scenarios
+MODEL_ID=RedHatAI/GLM-5.2-speculator.dspark REVISION=cc714308fc4ad68b667a6a71bbf2a344c2ef903b bash scripts/download.sh
 ```
 
-### Speculative Decoding (MTP)
+## Verify and benchmark
 
-MTP is enabled by default. Set `NO_SPEC_DECODING=1` to disable it.
+Stop `serve` with `Ctrl+C` first. Both `verify` and `bench` start their own server.
 
 ```bash
-NO_SPEC_DECODING=1 bash uv/serve.sh             # Disable MTP
-python3 -m runner bench glm-5.2-fp8 --spec off  # Benchmark without MTP
+python3 -m runner current verify glm-5.2-fp8
+python3 -m runner current bench glm-5.2-fp8
+python3 -m runner current bench glm-5.2-fp8 --use-mtp
+python3 -m runner current bench glm-5.2-fp8 --use-dspark
 ```
 
-### Notes
+## Output throughput by scenario
 
-- MTP greatly improves single-request performance, but lowers throughput at
-  concurrency 32. Compare both configurations against the target workload.
-- TPOT and ITL diverge substantially with MTP enabled. Use TPOT to assess
-  perceived generation speed.
+Throughput is the total number of output tokens the server generates per second. [Compare all 12 models](../../README.md#model-comparison-results)
 
-### Configuration
+| Scenario | Output tok/s (off / MTP / DSpark) |
+|---|---:|
+| S1 single request | 129.1 / 270.4 / 219.5 |
+| S2 chat | 709.2 / 962.8 / 809.3 |
+| S3 high load | 1,900.5 / 2,311.2 / 1,922.2 |
+| S4 document summarization | 477.6 / 561.8 / 507.5 |
+| S5 code generation | 747.9 / 1,109.7 / 917.6 |
 
-| Item | Value |
-|---|---|
-| Parsers | `--tool-call-parser glm47`, `--reasoning-parser glm45` |
-| served-model-name | `glm-5.2-fp8` |
-| Startup paths | uv, Docker (AWS DLC) |
-
-See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.
+Saved runs ([off](bench-results-current-spec-off/) / [MTP](bench-results-current-mtp/) / [DSpark](bench-results-current-dspark/)).

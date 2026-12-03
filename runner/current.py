@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import hashlib
 import json
 import os
@@ -33,12 +33,37 @@ REVISIONS = {
     "inkling-2-small-mxfp8": "14f2cb29a5d0f4c1fda8f645fa339e936c2147a2",
 }
 ERGO_DRAFT_REV = "dd6ea892381880c614a3b6167efb37ebd6dc781f"
+# External draft checkpoints mounted alongside the original target.
+DSPARK_DRAFTS = {
+    "ergo-mxfp4": ("Amazon-FMR/Ergo-dspark", ERGO_DRAFT_REV),
+    "glm-5.2-fp8": ("RedHatAI/GLM-5.2-speculator.dspark", "cc714308fc4ad68b667a6a71bbf2a344c2ef903b"),
+    "ax-k2-fp8": ("skt/A.X-K2-DSpark", "0b278334dfce313dd54dca45b79c5df40f7bf212"),
+}
+DEEPSEEK_DSPARK = "deepseek-ai/DeepSeek-V4-Pro-DSpark"
 _log = log.get("current")
 
 
 def result_dir(model: models.Model, spec: str) -> Path:
     prefix = "bench-results" if model.key in REVISIONS else "bench-results-current"
-    return model.root / f"{prefix}-spec-{spec}"
+    if spec in ("off", "on"):
+        return model.root / f"{prefix}-spec-{spec}"
+    return model.root / f"{prefix}-{spec}"
+
+
+def saved_result_dir(model: models.Model, method: str) -> Path:
+    """Read earlier spec-on runs only when they used this method."""
+    folder = result_dir(model, method)
+    if method == "off" or all((folder / f"{s.key}.json").is_file() for s in bench.SCENARIOS):
+        return folder
+    previous = result_dir(model, "on")
+    record = previous / "smoke.json"
+    if record.is_file():
+        meta = json.loads(record.read_text())
+        if results.decoding_method(meta) == method and (
+            not folder.exists() or all((previous / f"{s.key}.json").is_file() for s in bench.SCENARIOS)
+        ):
+            return previous
+    return folder
 
 
 def runtime_image(base: str) -> tuple[str, str]:
@@ -62,12 +87,13 @@ def runtime_image(base: str) -> tuple[str, str]:
 
 
 def engine_args(model: models.Model, spec: str) -> list[str]:
+    spec = model.decoding_method(spec)
     key = model.key
     if key == "inkling-2-small-mxfp8":
         args = ["--reasoning-parser", "inkling", "--enable-auto-tool-choice", "--tool-call-parser", "inkling"]
-        if spec == "on":
+        if spec == "dspark":
             args += ["--speculative-config", json.dumps({
-                "method": "dspark", "num_speculative_tokens": model.draft_tokens,
+                "method": "dspark", "num_speculative_tokens": model.dspark_tokens,
                 "draft_sample_method": "probabilistic"})]
         return args
     if key == "ergo-mxfp4":
@@ -76,9 +102,9 @@ def engine_args(model: models.Model, spec: str) -> list[str]:
                 "--kv-cache-dtype-skip-layers", "sliding_window",
                 "--attention-config", '{"disable_flashinfer_q_quantization":true,"use_trtllm_attention":true}',
                 "--reasoning-parser", "ergo", "--tool-call-parser", "ergo", "--enable-auto-tool-choice"]
-        if spec == "on":
+        if spec == "dspark":
             draft = {"method": "dspark", "model": str(model.weights.parent / "Ergo-dspark"),
-                     "num_speculative_tokens": model.draft_tokens, "attention_backend": "FLASH_ATTN",
+                     "num_speculative_tokens": model.dspark_tokens, "attention_backend": "FLASH_ATTN",
                      "draft_sample_method": "probabilistic", "rejection_sample_method": "block"}
             args += ["--speculative-config", json.dumps(draft), "--draft-kv-pool"]
         return args
@@ -88,9 +114,9 @@ def engine_args(model: models.Model, spec: str) -> list[str]:
                 "--language-model-only", "--attention-config",
                 '{"backend":"FLASHINFER_MLA_SPARSE_DSV41","indexer_kv_dtype":"mxfp4","indexer_sparse_logits":true}',
                 "--engram-config", '{"cpu_offload":true,"use_thp":true}']
-        if spec == "on":
+        if spec == "dspark":
             args += ["--speculative-config", json.dumps({
-                "method": "dspark", "num_speculative_tokens": model.draft_tokens,
+                "method": "dspark", "num_speculative_tokens": model.dspark_tokens,
                 "draft_sample_method": "probabilistic", "rejection_sample_method": "block",
                 "enable_adaptive_verification": True})]
         return args
@@ -129,11 +155,17 @@ def engine_args(model: models.Model, spec: str) -> list[str]:
         "k-exaone-2.0-nvfp4": decode_graphs,
     }
     extra.extend(legacy_flags.get(key, []))
-    if spec == "on":
-        count = model.default_draft_tokens()
-        if count is None:
-            raise ValueError(f"{key} has no speculative decoding recipe")
-        extra += ["--speculative-config", json.dumps({"method": "mtp", "num_speculative_tokens": count})]
+    if spec == "mtp":
+        extra += ["--speculative-config", json.dumps({"method": "mtp", "num_speculative_tokens": model.mtp_tokens})]
+    if spec == "dspark":
+        draft = {"method": "dspark", "num_speculative_tokens": model.dspark_tokens}
+        if key in DSPARK_DRAFTS:
+            draft["model"] = str(model.weights.parent / DSPARK_DRAFTS[key][0].split("/")[-1])
+        if key == "deepseek-v4-pro-fp8":
+            draft["draft_sample_method"] = "probabilistic"
+        if key == "ax-k2-fp8":
+            extra.append("--no-async-scheduling")
+        extra += ["--speculative-config", json.dumps(draft)]
     return extra
 
 
@@ -152,6 +184,12 @@ def spec_counters(base_url: str) -> dict[str, int]:
             if name in names:
                 counters[name] = counters.get(name, 0) + int(float(line.rsplit(maxsplit=1)[-1]))
     return counters
+
+
+def _target(model: models.Model, method: str) -> models.Model:
+    if model.key == "deepseek-v4-pro-fp8" and method == "dspark":
+        return replace(model, weights=model.weights.parent / DEEPSEEK_DSPARK.split("/")[-1], repo=DEEPSEEK_DSPARK)
+    return model
 
 
 def _startup_details(path: Path) -> str:
@@ -195,6 +233,8 @@ def preflight(model: models.Model) -> int:
 
 @contextmanager
 def running(model: models.Model, args: argparse.Namespace, out: Path):
+    method = model.decoding_method(args.spec)
+    model = _target(model, method)
     weights = model.weights
     check_weights(model)
     if server.served_model(args.port):
@@ -204,7 +244,7 @@ def running(model: models.Model, args: argparse.Namespace, out: Path):
     engine = [str(weights), "--served-model-name", model.served_name, "--tensor-parallel-size", "8",
               "--max-model-len", str(args.max_model_len), "--max-num-seqs", "32",
               "--max-num-batched-tokens", "8192", "--gpu-memory-utilization", "0.90",
-              "--port", str(args.port), *engine_args(model, args.spec)]
+              "--port", str(args.port), *engine_args(model, method)]
     if args.action == "bench":
         engine.append("--no-enable-prefix-caching")
     default_timeout = 7200 if model.key == "deepseek-v4.1-flash-1017" else 3600
@@ -231,25 +271,30 @@ def running(model: models.Model, args: argparse.Namespace, out: Path):
     imex = Path("/dev/nvidia-caps-imex-channels/channel0")
     if imex.exists():
         docker_args += ["--device", str(imex)]
-    if model.key == "ergo-mxfp4" and args.spec == "on":
-        draft = weights.parent / "Ergo-dspark"
-        if not (draft / "config.json").is_file():
-            raise ValueError(f"Download Amazon-FMR/Ergo-dspark at {ERGO_DRAFT_REV} into {draft}")
+    draft_meta = {}
+    if method == "dspark" and model.key in DSPARK_DRAFTS:
+        repo, revision = DSPARK_DRAFTS[model.key]
+        draft = weights.parent / repo.split("/")[-1]
+        if not (draft / "config.json").is_file() or not any(draft.glob("*.safetensors")):
+            raise ValueError(f"Download {repo} at {revision} into {draft}")
         docker_args += ["-v", f"{draft}:{draft}:ro"]
+        draft_meta = {"draft_repo": repo, "draft_revision": local_revision(draft)}
     command = engine
     patch_meta = {}
     patches = {"k-exaone-2.0-nvfp4": "patch-exaone-lm-head.sh", "ax-k2-fp8": "patch-axk2-support.sh"}
+    if method == "mtp":
+        patches.update({"inkling-nvfp4": "patch-inkling-mtp.sh", "ring-2.6-1t-fp8": "patch-ring-mtp.sh"})
     if model.key in patches:
         patch = models.REPO_ROOT / "scripts" / patches[model.key]
         docker_args += ["--entrypoint", "bash", "-v", f"{patch}:/tmp/benchmark-model-patch.sh:ro"]
-        command = ["-c", 'set -e\nbash /tmp/benchmark-model-patch.sh --installed\nexec vllm serve "$@"',
+        command = ["-c", 'set -e\nbash /tmp/benchmark-model-patch.sh --installed "$1"\nexec vllm serve "$@"',
                    "serve", *engine]
         patch_meta = {"compatibility_patch": str(patch.relative_to(models.REPO_ROOT)),
                       "patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest()}
         if model.key == "ax-k2-fp8":
             patch_meta["vendor_model_revision"] = "2146b39e34e1438b1e0b5e5f4aa4163fe95d909a"
     container = subprocess.check_output([*docker_args, image, *command], text=True).strip()
-    path = models.REPO_ROOT / ".logs" / f"{model.key}-{args.spec}-{log.utc_stamp()}.log"
+    path = models.REPO_ROOT / ".logs" / f"{model.key}-{method}-{log.utc_stamp()}.log"
     path.parent.mkdir(parents=True, exist_ok=True)
     _log.info("Container %s / log %s", container[:12], path)
     try:
@@ -271,9 +316,9 @@ def running(model: models.Model, args: argparse.Namespace, out: Path):
                 versions = json.loads(subprocess.check_output(["docker", "exec", container, "python3", "-c", query]))
                 meta = {"image": image, "base_image": base_image, "runtime_tag": tag,
                         "packages": versions, "revision": local_revision(weights),
-                        "engine_args": engine, "spec": args.spec, "container_id": container, **patch_meta}
-                if model.key == "ergo-mxfp4" and args.spec == "on":
-                    meta["draft_revision"] = local_revision(draft)
+                        "engine_args": engine, "spec": "off" if method == "off" else "on",
+                        "decoding_method": method, "checkpoint": model.repo,
+                        "container_id": container, **draft_meta, **patch_meta}
                 bench_command = ("docker", "exec", "--user", f"{os.getuid()}:{os.getgid()}",
                                  "--env", "HOME=/tmp", container, "vllm")
                 yield server.ServerHandle(model, "current", args.port, path, model.served_name,
@@ -288,10 +333,15 @@ def running(model: models.Model, args: argparse.Namespace, out: Path):
 
 def run(args: argparse.Namespace) -> int:
     model = models.get(args.model)
+    try:
+        method = model.decoding_method(args.spec)
+    except ValueError as exc:
+        _log.error("%s", exc)
+        return 1
     # Keep historical measurements under their original wheel and configuration.
-    default = result_dir(model, args.spec)
+    default = result_dir(model, method)
     if args.action == "verify":
-        default = model.root / f"current-verification-spec-{args.spec}"
+        default = model.root / f"current-verification-spec-{method}"
     out = (Path(args.out) if args.out else default).resolve()
     if args.action != "serve":
         out.mkdir(parents=True, exist_ok=True)
@@ -322,21 +372,23 @@ def run(args: argparse.Namespace) -> int:
             if args.action == "bench":
                 (out / "spec-counters.json").unlink(missing_ok=True)
                 bench.run(handle, out, warmup=not getattr(args, "no_warmup", False))
-                if args.spec == "on":
+                if method != "off":
                     counters = spec_counters(handle.base_url)
                     (out / "spec-counters.json").write_text(json.dumps({
                         "scope": "server lifetime including smoke, warmups and measurements",
                         "counters": counters,
                     }, indent=2) + "\n")
-                print(results.summary(results.load(out), label=f"spec={args.spec}"))
+                print(results.summary(results.load(out), label=method))
         return 0
     except (ValueError, OSError, subprocess.CalledProcessError, server.StartupError, bench.BenchError) as exc:
         _log.error("%s", exc)
         if args.action in {"verify", "bench"}:
-            target = out / ("smoke.json" if args.action == "verify" else "failure.json")
-            target.write_text(json.dumps({
+            target = _target(model, method)
+            failure = out / ("smoke.json" if args.action == "verify" else "failure.json")
+            failure.write_text(json.dumps({
                 "model_key": model.key, "base_image": MODEL_IMAGES.get(model.key, STABLE),
-                "revision": local_revision(model.weights), "checked_at": log.utc_stamp(),
+                "decoding_method": method, "checkpoint": target.repo, "revision": local_revision(target.weights),
+                "checked_at": log.utc_stamp(),
                 "passed": False, "error": str(exc),
             }, ensure_ascii=False, indent=2) + "\n")
         return 1

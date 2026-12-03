@@ -4,7 +4,7 @@
   current <serve|verify|bench> MODEL  Run with the pinned current GPU image
   preflight <model>                 Check the environment only
   verify <model> [--mode uv|docker] Start and validate correctness
-  bench <model> [--spec on|off]     Start and benchmark
+  bench <model> [--use-mtp | --use-dspark]   Start and benchmark
   summary <result-dir>              Print a result table
   compare <dir-a> <dir-b>           Compare two runs
   overview                          Print the cross-model table
@@ -27,13 +27,15 @@ LOG_DIR = models.REPO_ROOT / ".logs"
 
 
 def _serve_env(model: models.Model, spec: str, bench_mode: bool) -> dict[str, str]:
+    if spec != "off" and (spec == "dspark" or not model.mtp_tokens or not model.supports_spec_decoding()):
+        raise ValueError(f"{model.key}: 이 실행 스크립트에는 {spec} 설정이 없습니다. 12월 환경은 --mode current를 사용하세요.")
     env = {"BENCH_MODE": "1"} if bench_mode else {}
-    env.update(model.spec_env(spec))
+    env.update(model.spec_env("off" if spec == "off" else "on"))
     return env
 
 
-def _uses_current(model: models.Model, mode: str | None) -> bool:
-    return mode == "current" or (mode is None and model.key in current.REVISIONS)
+def _uses_current(model: models.Model, mode: str | None, spec: str = "off") -> bool:
+    return mode == "current" or (mode is None and (model.key in current.REVISIONS or spec in ("mtp", "dspark")))
 
 
 def _display_width(s: str) -> int:
@@ -46,14 +48,14 @@ def _pad(s: str, width: int) -> str:
 
 
 def cmd_list(args: argparse.Namespace) -> int:
-    rows = [("폴더", "served-name", "정밀도", "추측 디코딩", "가중치")]
+    rows = [("폴더", "served-name", "정밀도", "current 추측 디코딩", "가중치")]
     for m in models.all_models():
         rows.append(
             (
                 m.key,
                 m.served_name,
                 m.precision,
-                "O" if m.supports_spec_decoding() else "-",
+                " / ".join(m.decoding_methods()),
                 "O" if m.weights.is_dir() else "없음",
             )
         )
@@ -78,7 +80,7 @@ def cmd_preflight(args: argparse.Namespace) -> int:
 
 def cmd_verify(args: argparse.Namespace) -> int:
     model = models.get(args.model)
-    if _uses_current(model, args.mode):
+    if _uses_current(model, args.mode, args.spec):
         args.action, args.out = "verify", None
         return current.run(args)
     args.mode = args.mode or "uv"
@@ -86,7 +88,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         handle = server.start(
             model, mode=args.mode, port=args.port, env=_serve_env(model, args.spec, False), log_dir=LOG_DIR
         )
-    except server.StartupError as e:
+    except (ValueError, server.StartupError) as e:
         _log.error("기동 실패: %s", e)
         return 1
 
@@ -100,7 +102,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 def cmd_bench(args: argparse.Namespace) -> int:
     model = models.get(args.model)
-    if _uses_current(model, args.mode):
+    if _uses_current(model, args.mode, args.spec):
         args.action = "bench"
         return current.run(args)
     args.mode = args.mode or "uv"
@@ -110,19 +112,14 @@ def cmd_bench(args: argparse.Namespace) -> int:
         _log.error("%s", e)
         return 1
 
-    # Without this the flag is silently ignored and the result directory name
-    # would claim a configuration the server never ran.
-    if args.spec == "on" and not model.supports_spec_decoding():
-        _log.error("%s는 MTP 경로가 없습니다. --spec on을 쓸 수 없습니다", model.key)
-        return 1
-
-    out_dir = Path(args.out) if args.out else model.root / f"bench-results-spec-{args.spec}"
+    legacy_spec = "off" if args.spec == "off" else "on"
+    out_dir = Path(args.out) if args.out else model.root / f"bench-results-spec-{legacy_spec}"
 
     try:
         handle = server.start(
             model, mode=args.mode, port=args.port, env=_serve_env(model, args.spec, True), log_dir=LOG_DIR
         )
-    except server.StartupError as e:
+    except (ValueError, server.StartupError) as e:
         _log.error("기동 실패: %s", e)
         return 1
 
@@ -247,7 +244,7 @@ def cmd_run_all(args: argparse.Namespace) -> int:
             status.append((model.key, "weights", "SKIP 가중치 없음"))
             continue
         if model.key in current.REVISIONS:
-            for spec in ("off", "on"):
+            for spec in ("off", *model.decoding_methods()):
                 rc = current.run(argparse.Namespace(model=key, action="bench", spec=spec,
                                                     port=args.port, out=None, max_model_len=16384))
                 status.append((model.key, f"bench-spec-{spec}", "OK" if rc == 0 else f"FAIL rc={rc}"))
@@ -256,9 +253,9 @@ def cmd_run_all(args: argparse.Namespace) -> int:
             status.append((model.key, "preflight", "FAIL"))
             continue
 
-        for spec in ("off", "on"):
-            if spec == "on" and not model.supports_spec_decoding():
-                status.append((model.key, f"bench-spec-{spec}", "SKIP MTP 미지원"))
+        for spec in ("off", "mtp"):
+            if spec == "mtp" and not model.supports_spec_decoding():
+                status.append((model.key, f"bench-spec-{spec}", "SKIP uv 레시피에 MTP 설정 없음"))
                 continue
             argv = argparse.Namespace(
                 model=model.key,
@@ -284,6 +281,16 @@ def cmd_run_all(args: argparse.Namespace) -> int:
     return 0 if all("FAIL" not in r for _, _, r in status) else 1
 
 
+def _decoding_flags(p: argparse.ArgumentParser) -> None:
+    flags = p.add_mutually_exclusive_group()
+    flags.add_argument("--use-mtp", "--use_mtp", dest="spec", action="store_const", const="mtp",
+                       help="MTP 사용")
+    flags.add_argument("--use-dspark", "--use_dspark", dest="spec", action="store_const", const="dspark",
+                       help="DSpark 사용")
+    flags.add_argument("--spec", choices=("off", "on"), help="이전 CLI 호환 옵션. on은 모델 기본 방식 사용")
+    p.set_defaults(spec="off")
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="python -m runner", description=__doc__)
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -294,7 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("current", help="버전 고정된 최신 이미지로 B200 서빙·검증·벤치마크")
     p.add_argument("action", choices=("serve", "verify", "bench"))
     p.add_argument("model")
-    p.add_argument("--spec", choices=("off", "on"), default="off")
+    _decoding_flags(p)
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--max-model-len", type=int, default=16384)
     p.add_argument("--out")
@@ -311,7 +318,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=("uv", "docker", "current"))
     p.add_argument("--max-model-len", type=int, default=16384, help="current 모드의 최대 문맥")
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--spec", choices=("on", "off"), default="off")
+    _decoding_flags(p)
     p.set_defaults(func=cmd_verify)
 
     p = sub.add_parser("bench", help="기동 + 벤치마크")
@@ -319,7 +326,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=("uv", "docker", "current"))
     p.add_argument("--max-model-len", type=int, default=16384, help="current 모드의 최대 문맥")
     p.add_argument("--port", type=int, default=8000)
-    p.add_argument("--spec", choices=("on", "off"), default="off")
+    _decoding_flags(p)
     p.add_argument("--out", help="결과 디렉터리 (기본: models/<key>/bench-results-spec-<spec>)")
     p.add_argument("--no-warmup", action="store_true", help="워밍업 런 생략 (권장하지 않음)")
     p.set_defaults(func=cmd_bench)

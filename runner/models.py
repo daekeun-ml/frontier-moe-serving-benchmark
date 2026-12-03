@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,13 +18,14 @@ class Model:
     precision: str
     repo: str
     # Env var that controls speculative decoding in this model's serve.sh.
-    # None means the model has no MTP path (Ring).
+    # None means the historical shell recipe has no switch.
     spec_switch: str | None = "SPEC_DECODING"
     # Models on the nightly wheel (torch 2.13). Their numbers are not directly
     # comparable with the stable 0.26.0 models.
     nightly: bool = False
-    # In-checkpoint or separate DSpark draft on the current image.
-    draft_tokens: int | None = None
+    # Draft widths for the current vLLM recipes.
+    mtp_tokens: int | None = None
+    dspark_tokens: int | None = None
 
     @property
     def root(self) -> Path:
@@ -45,15 +45,18 @@ class Model:
     def supports_spec_decoding(self) -> bool:
         return self.spec_switch is not None
 
-    def default_draft_tokens(self) -> int | None:
-        if self.draft_tokens is not None:
-            return self.draft_tokens
-        script = self.serve_script("uv")
-        if script.is_file():
-            match = re.search(r'^NUM_SPEC_TOKENS="\$\{NUM_SPEC_TOKENS:-(\d+)\}"', script.read_text(), re.M)
-            if match:
-                return int(match[1])
-        return None
+    def decoding_methods(self) -> tuple[str, ...]:
+        return tuple(name for name, width in (("mtp", self.mtp_tokens), ("dspark", self.dspark_tokens)) if width)
+
+    def decoding_method(self, selection: str) -> str:
+        if selection == "off":
+            return selection
+        methods = self.decoding_methods()
+        if selection == "on" and methods:
+            return methods[0]
+        if selection not in methods:
+            raise ValueError(f"{self.key}: {selection} 설정이 없습니다. 사용 가능: {', '.join(('off', *methods))}")
+        return selection
 
     def spec_env(self, spec: str) -> dict[str, str]:
         """Env vars that turn speculative decoding on/off for this model.
@@ -74,13 +77,13 @@ class Model:
 # precision was read from each checkpoint's config, not inferred from its name.
 _MODELS: tuple[Model, ...] = (
     Model("ergo-mxfp4", "ergo-mxfp4", WEIGHTS_ROOT / "Ergo",
-          "MXFP4 experts", "Amazon-FMR/Ergo", draft_tokens=8),
+          "MXFP4 experts", "Amazon-FMR/Ergo", dspark_tokens=8),
     Model("deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1017",
           WEIGHTS_ROOT / "DeepSeek-V4.1-Flash-1017", "MXFP4 experts / MXFP8 dense",
-          "deepseek-ai/DeepSeek-V4.1-Flash-1017", draft_tokens=5),
+          "deepseek-ai/DeepSeek-V4.1-Flash-1017", dspark_tokens=5),
     Model("inkling-2-small-mxfp8", "inkling-2-small-mxfp8",
           WEIGHTS_ROOT / "Inkling-2-Small-MXFP8", "MXFP8 experts",
-          "thinkingmachines/Inkling-2-Small-MXFP8", draft_tokens=7),
+          "thinkingmachines/Inkling-2-Small-MXFP8", dspark_tokens=7),
     Model(
         "glm-5.2-fp8",
         "glm-5.2-fp8",
@@ -88,6 +91,7 @@ _MODELS: tuple[Model, ...] = (
         "FP8 e4m3 block [128,128]",
         "zai-org/GLM-5.2-FP8",
         spec_switch="NO_SPEC_DECODING",
+        mtp_tokens=5, dspark_tokens=7,
     ),
     Model(
         "deepseek-v4-pro-fp8",
@@ -95,6 +99,7 @@ _MODELS: tuple[Model, ...] = (
         WEIGHTS_ROOT / "DeepSeek-V4-Pro",
         "FP8 e4m3 block [128,128]",
         "deepseek-ai/DeepSeek-V4-Pro",
+        mtp_tokens=2, dspark_tokens=7,
     ),
     Model(
         "mimo-2.5-pro-fp8",
@@ -102,6 +107,7 @@ _MODELS: tuple[Model, ...] = (
         WEIGHTS_ROOT / "MiMo-V2.5-Pro",
         "FP8 e4m3 block [128,128]",
         "XiaomiMiMo/MiMo-V2.5-Pro",
+        mtp_tokens=1,
     ),
     Model(
         "ring-2.6-1t-fp8",
@@ -110,6 +116,7 @@ _MODELS: tuple[Model, ...] = (
         "FP8 dynamic per-token (compressed-tensors)",
         "inclusionAI/Ring-2.6-1T",
         spec_switch=None,
+        mtp_tokens=1,
     ),
     Model(
         "inkling-nvfp4",
@@ -119,6 +126,7 @@ _MODELS: tuple[Model, ...] = (
         # The BF16 source checkpoint in thinkingmachines/Inkling is 1773.9 GiB
         # and does not fit in the 1432.5 GiB available on 8xB200.
         "thinkingmachines/Inkling-NVFP4",
+        mtp_tokens=1,
     ),
     Model(
         "nemotron-3-ultra-bf16",
@@ -126,6 +134,7 @@ _MODELS: tuple[Model, ...] = (
         WEIGHTS_ROOT / "NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
         "BF16",
         "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+        mtp_tokens=5,
     ),
     Model(
         "ax-k2-fp8",
@@ -135,6 +144,7 @@ _MODELS: tuple[Model, ...] = (
         "skt/A.X-K2",
         # The config sets num_nextn_predict_layers=0, so there is no MTP path.
         spec_switch=None,
+        dspark_tokens=5,
     ),
     Model(
         "k-exaone-2.0-fp8",
@@ -143,6 +153,7 @@ _MODELS: tuple[Model, ...] = (
         "FP8 e4m3 block [128,128]",
         "LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-FP8",
         nightly=True,
+        mtp_tokens=1,
     ),
     Model(
         "k-exaone-2.0-nvfp4",
@@ -151,6 +162,7 @@ _MODELS: tuple[Model, ...] = (
         "NVFP4 group 16 (modelopt)",
         "LGAI-EXAONE/K-EXAONE-2.0-750B-A37B-NVFP4",
         nightly=True,
+        mtp_tokens=1,
     ),
 )
 

@@ -1,0 +1,8 @@
+{
+  "scope": "server lifetime including smoke, warmups and measurements",
+  "counters": {
+    "vllm:spec_decode_num_drafts_total": 59540,
+    "vllm:spec_decode_num_draft_tokens_total": 119080,
+    "vllm:spec_decode_num_accepted_tokens_total": 58151
+  }
+}

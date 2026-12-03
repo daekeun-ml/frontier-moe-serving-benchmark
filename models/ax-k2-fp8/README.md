@@ -1,57 +1,52 @@
-[**English**](README.md) | [Korean](README_ko.md)
+English | [한국어](README_ko.md)
 
 # A.X-K2-FP8
 
-This is a 688B-total, 33B-active MoE model with 61 layers. It uses MLA and
-Sparse Gated Attention, was trained with block-scaled FP8 E4M3, and is licensed
-under Apache-2.0.
+This 61-layer MoE model has 688B total and 33B active parameters per token. It combines MLA and sparse gated attention, was trained in block-scaled FP8, and is licensed under Apache-2.0.
 
-[Hugging Face](https://huggingface.co/skt/A.X-K2) | [August results](benchmark.md) | [Client example](client_example.py) | [vLLM backport notes](../../troubleshooting/axk2-vllm-backport.md)
+[Hugging Face](https://huggingface.co/skt/A.X-K2/tree/52db6630c21d47cee9abdf126d121d4d3abefb33) | [Requirements](../../README.md#requirements) | [Client example](client_example.py)
 
-## December B200 commands
+## Run with Docker
 
-Run either command from the repository root.
-
-- **Serve** `python3 -m runner current serve ax-k2-fp8`
-- **Benchmark** `python3 -m runner current bench ax-k2-fp8 --spec off`
-- **Results** vLLM `0.34.0` delivered 53.6 output tok/s with one request and 992.2 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
-- The runner ports SKT sparse attention. A generated FP8 kernel failed, so the benchmark used decode CUDA graphs with TorchInductor disabled. It retrieved the identifier from a 7,637-token prompt. [Patch](../../scripts/patch-axk2-support.sh), [retrieval result](bench-results-current-spec-off/smoke.json)
-
-## August environment and commands
+Run from the repository root. The download script uses `hf` or `uvx` on the host.
 
 ```bash
-cd uv && bash setup.sh  # First run: create the venv, build DeepGEMM, and apply the axk2 backport
-bash serve.sh           # Port 8000
+MODEL_ID=skt/A.X-K2 REVISION=52db6630c21d47cee9abdf126d121d4d3abefb33 bash scripts/download.sh
+python3 -m runner current serve ax-k2-fp8
 ```
 
-Run validation and benchmarks with `runner` from the repository root.
+- vLLM `0.34.0`, TP8
+- Use the API model name `ax-k2-fp8` (`http://127.0.0.1:8000/v1`)
+- Decoding options are off (default), DSpark (5 draft tokens)
+
+The container applies the SKT sparse-attention patch and uses decode CUDA graphs with TorchInductor disabled. DSpark uses `skt/A.X-K2-DSpark` with synchronous scheduling. [Patch](../../scripts/patch-axk2-support.sh) | [7,637-token retrieval check](bench-results-current-spec-off/smoke.json)
 
 ```bash
-python3 -m runner verify ax-k2-fp8            # Startup, correctness, and tool calling
-python3 -m runner bench ax-k2-fp8 --spec off  # Run the five benchmark scenarios
+MODEL_ID=skt/A.X-K2-DSpark REVISION=0b278334dfce313dd54dca45b79c5df40f7bf212 bash scripts/download.sh
 ```
 
-### Speculative Decoding (MTP)
+## Verify and benchmark
 
-This model has no MTP path and was measured in a single configuration.
-`--spec on` is not supported.
+Stop `serve` with `Ctrl+C` first. Both `verify` and `bench` start their own server.
 
-### Notes
+```bash
+python3 -m runner current verify ax-k2-fp8
+python3 -m runner current bench ax-k2-fp8
+python3 -m runner current bench ax-k2-fp8 --use-dspark
+```
 
-- The vLLM 0.26.0 setup ports the required
-  support from SKT's fork into vLLM 0.26.0. Running `uv sync` again removes the
-  backport, so preflight checks for it before startup
-  ([backport details](../../troubleshooting/axk2-vllm-backport.md)).
-- `enable_thinking` is applied per request, but `reasoning_content` is not
-  always returned. Clients should also handle responses without that field;
-  see [client_example.py](client_example.py).
+## Output throughput by scenario
 
-### Configuration
+Throughput is the total number of output tokens the server generates per second. [Compare all 12 models](../../README.md#model-comparison-results)
 
-| Item | Value |
-|---|---|
-| Parsers | `--tool-call-parser hermes`, `--reasoning-parser deepseek_v3` |
-| served-model-name | `ax-k2-fp8` |
-| Startup path | uv (0.26.0) |
+| Scenario | Output tok/s (off / MTP / DSpark)[^unsupported] |
+|---|---:|
+| S1 single request | 53.6 / - / 87.6 |
+| S2 chat | 295.8 / - / 316.9 |
+| S3 high load | 992.2 / - / 576.0 |
+| S4 document summarization | 164.2 / - / 270.9 |
+| S5 code generation | 331.9 / - / 380.2 |
 
-See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.
+[^unsupported]: `-` means unsupported for this model in the current vLLM runtime.
+
+Saved runs ([off](bench-results-current-spec-off/) / [DSpark](bench-results-current-dspark/)).

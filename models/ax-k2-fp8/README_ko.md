@@ -1,52 +1,52 @@
-[English](README.md) | [**한국어**](README_ko.md)
+[English](README.md) | 한국어
 
 # A.X-K2-FP8
 
-총 688B, active 33B 규모의 MoE 모델입니다. MLA와 Sparse Gated Attention을 사용하며,
-61개 layer로 구성됩니다. Block-scaled FP8 e4m3로 학습됐고 license는 Apache-2.0입니다.
+전체 688B, 토큰당 활성 33B인 MoE 모델입니다. MLA와 희소 게이트 어텐션을 결합한 61개 층을 블록 스케일 FP8로 학습했습니다. 라이선스는 Apache-2.0입니다.
 
-[Hugging Face](https://huggingface.co/skt/A.X-K2) | [8월 측정 결과](benchmark.md) | [클라이언트 예제](client_example.py) | [vLLM 이식 기록](../../troubleshooting/axk2-vllm-backport.md)
+[Hugging Face](https://huggingface.co/skt/A.X-K2/tree/52db6630c21d47cee9abdf126d121d4d3abefb33) | [실행 요건](../../README_ko.md#requirements) | [클라이언트 예제](client_example.py)
 
-## 12월 B200 실행
+## Docker 실행
 
-저장소 루트에서 실행합니다.
-
-- **서빙** `python3 -m runner current serve ax-k2-fp8`
-- **벤치마크** `python3 -m runner current bench ax-k2-fp8 --spec off`
-- **출력 처리량** vLLM `0.34.0`, 단일 요청 53.6 tok/s, 동시 요청 32개에서 992.2 tok/s. [12월 결과 JSON](bench-results-current-spec-off/)
-- SKT 희소 어텐션을 이식했습니다. FP8 커널 오류로 TorchInductor를 끄고 디코딩에 CUDA 그래프를 사용했습니다. 7,637토큰 입력에서 식별자 검색을 통과했습니다. [패치](../../scripts/patch-axk2-support.sh), [장문 응답](bench-results-current-spec-off/smoke.json)
-
-## 8월 환경과 실행 방법
+저장소 루트에서 실행하세요. 다운로드 스크립트는 호스트의 `hf` 또는 `uvx`를 사용합니다.
 
 ```bash
-cd uv && bash setup.sh  # 최초 1회. venv 생성 + DeepGEMM 빌드 + axk2 이식
-bash serve.sh           # 포트 8000
+MODEL_ID=skt/A.X-K2 REVISION=52db6630c21d47cee9abdf126d121d4d3abefb33 bash scripts/download.sh
+python3 -m runner current serve ax-k2-fp8
 ```
 
-저장소 루트에서 `runner`로 검증과 측정을 돌립니다.
+- vLLM `0.34.0`, TP8
+- API 요청의 `model` 값은 `ax-k2-fp8` (`http://127.0.0.1:8000/v1`)
+- 추측 디코딩 옵션은 off(기본값), DSpark(초안 5토큰)
+
+컨테이너가 SKT 희소 어텐션 패치를 적용합니다. TorchInductor를 끄고 디코딩에는 CUDA 그래프를 사용합니다. DSpark 실행에는 별도 초안 `skt/A.X-K2-DSpark`와 동기 스케줄링을 사용합니다. [패치](../../scripts/patch-axk2-support.sh) | [7,637토큰 입력 검증](bench-results-current-spec-off/smoke.json)
 
 ```bash
-python3 -m runner verify ax-k2-fp8            # 기동 + 정답 + tool calling
-python3 -m runner bench ax-k2-fp8 --spec off  # 5개 시나리오 측정
+MODEL_ID=skt/A.X-K2-DSpark REVISION=0b278334dfce313dd54dca45b79c5df40f7bf212 bash scripts/download.sh
 ```
 
-### 추측 디코딩 (MTP)
+## 검증과 벤치마크
 
-이 모델은 MTP 경로가 없어 단일 구성으로만 측정했습니다. `--spec on`은 지원하지 않습니다.
+`serve`가 실행 중이면 `Ctrl+C`로 종료하세요. `verify`와 `bench`는 각각 서버를 시작합니다.
 
-### 확인할 사항
+```bash
+python3 -m runner current verify ax-k2-fp8
+python3 -m runner current bench ax-k2-fp8
+python3 -m runner current bench ax-k2-fp8 --use-dspark
+```
 
-- `setup.sh`가 SKT 포크의 지원분을 0.26.0에 이식합니다. `uv sync`를 다시 돌리면 이식분이 사라지므로 preflight가 기동 전에 검사합니다. [이식 상세](../../troubleshooting/axk2-vllm-backport.md)
-- `enable_thinking`은 요청별로 적용되지만 `reasoning_content`가 항상 반환되지는 않습니다.
-  클라이언트는 이 field가 없는 응답도 처리하도록 구현하세요
-  ([client_example.py](client_example.py) 참고).
+## 시나리오별 출력 처리량
 
-### 구성
+서버 전체가 초당 생성한 출력 토큰 수입니다. [12개 모델 비교](../../README_ko.md#모델-비교-결과)
 
-| 항목 | 값 |
-|---|---|
-| 파서 | `--tool-call-parser hermes`, `--reasoning-parser deepseek_v3` |
-| served-model-name | `ax-k2-fp8` |
-| 기동 경로 | uv (0.26.0) |
+| 시나리오 | 출력 tok/s (off / MTP / DSpark)[^unsupported] |
+|---|---:|
+| S1 단일 요청 | 53.6 / - / 87.6 |
+| S2 일반 대화 | 295.8 / - / 316.9 |
+| S3 고부하 | 992.2 / - / 576.0 |
+| S4 문서 요약 | 164.2 / - / 270.9 |
+| S5 코드 생성 | 331.9 / - / 380.2 |
 
-환경변수와 플래그별 기본값은 [uv 실행 스크립트](uv/serve.sh)에서 확인할 수 있습니다.
+[^unsupported]: `-`는 이 모델의 현재 vLLM 설정에서 미지원.
+
+측정 원본은 [off](bench-results-current-spec-off/) / [DSpark](bench-results-current-dspark/)에서 확인하세요.

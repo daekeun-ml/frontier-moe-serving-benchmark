@@ -7,8 +7,6 @@
 # Only pyproject.toml version pins differ by model. The five workarounds below
 # are shared and therefore live in one place.
 #
-# Five issues handled here (details: troubleshooting/uv-native-setup-b200.md):
-#
 # 1) libcudart.so / libnvrtc.so link failures. pip CUDA packages under
 #    nvidia/cu13 use lib instead of lib64 and provide only versioned names such
 #    as libcudart.so.13. The linker expects unversioned names, so create lib64

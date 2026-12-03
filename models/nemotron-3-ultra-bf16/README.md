@@ -1,59 +1,46 @@
-[**English**](README.md) | [Korean](README_ko.md)
+English | [한국어](README_ko.md)
 
 # Nemotron-3-Ultra-550B-BF16
 
-This is a 550B-total, 55B-active hybrid Transformer-Mamba MoE model using a
-BF16 checkpoint.
+This BF16 MoE model has 550B total and 55B active parameters per token. Its Transformer layers use an FP8 KV cache and its Mamba layers use an FP32 state cache.
 
-[Hugging Face](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16) | [August results](benchmark.md) | [Client example](client_example.py)
+[Hugging Face](https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16/tree/77df655d5e9f8362164ed14dd8b48f8bce657498) | [Requirements](../../README.md#requirements) | [Client example](client_example.py)
 
-## December B200 commands
+## Run with Docker
 
-Run either command from the repository root.
-
-- **Serve** `python3 -m runner current serve nemotron-3-ultra-bf16`
-- **Benchmark** `python3 -m runner current bench nemotron-3-ultra-bf16 --spec off`
-- **Results** vLLM `0.34.0` delivered 173.0 output tok/s with one request and 2,081.0 tok/s with 32 concurrent requests. [December measurements](bench-results-current-spec-off/)
-
-## August environment and commands
+Run from the repository root. The download script uses `hf` or `uvx` on the host.
 
 ```bash
-cd uv && bash setup.sh  # First run: create the venv and build DeepGEMM
-bash serve.sh           # Port 8000
+MODEL_ID=nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16 REVISION=77df655d5e9f8362164ed14dd8b48f8bce657498 bash scripts/download.sh
+python3 -m runner current serve nemotron-3-ultra-bf16
 ```
 
-Run validation and benchmarks with `runner` from the repository root.
+- vLLM `0.34.0`, TP8
+- Use the API model name `nemotron-3-ultra` (`http://127.0.0.1:8000/v1`)
+- Decoding options are off (default), MTP (5 draft tokens)
+
+## Verify and benchmark
+
+Stop `serve` with `Ctrl+C` first. Both `verify` and `bench` start their own server.
 
 ```bash
-python3 -m runner verify nemotron-3-ultra-bf16            # Startup, correctness, and tool calling
-python3 -m runner bench nemotron-3-ultra-bf16 --spec off  # Run the five benchmark scenarios
+python3 -m runner current verify nemotron-3-ultra-bf16
+python3 -m runner current bench nemotron-3-ultra-bf16
+python3 -m runner current bench nemotron-3-ultra-bf16 --use-mtp
 ```
 
-### Speculative Decoding (MTP)
+## Output throughput by scenario
 
-MTP is enabled by default with five draft tokens. Set `SPEC_DECODING=0` to
-disable it.
+Throughput is the total number of output tokens the server generates per second. [Compare all 12 models](../../README.md#model-comparison-results)
 
-```bash
-SPEC_DECODING=0 bash uv/serve.sh                          # Disable MTP
-python3 -m runner bench nemotron-3-ultra-bf16 --spec off  # Benchmark without MTP
-```
+| Scenario | Output tok/s (off / MTP / DSpark)[^unsupported] |
+|---|---:|
+| S1 single request | 173.0 / 346.4 / - |
+| S2 chat | 848.6 / 1,252.4 / - |
+| S3 high load | 2,081.0 / 3,003.0 / - |
+| S4 document summarization | 548.8 / 719.8 / - |
+| S5 code generation | 976.6 / 2,499.3 / - |
 
-### Notes
+[^unsupported]: `-` means unsupported for this model in the current vLLM runtime.
 
-- **This is the only model officially validated on B200.** Its recipe YAML
-  declares `hardware: b200: verified`.
-- The August server accepted 16 sequences at a time. When 32 requests arrived together, 16 waited.
-
-- MTP produced the largest gains and smallest losses in this experiment, so it
-  remains enabled by default.
-
-### Configuration
-
-| Item | Value |
-|---|---|
-| Parsers | `--tool-call-parser qwen3_coder`, `--reasoning-parser nemotron_v3` |
-| served-model-name | `nemotron-3-ultra` |
-| Startup paths | uv, Docker (AWS DLC) |
-
-See the [uv launch script](uv/serve.sh) for environment variables and flag defaults.
+Saved runs ([off](bench-results-current-spec-off/) / [MTP](bench-results-current-mtp/)).
